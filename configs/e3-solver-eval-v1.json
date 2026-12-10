@@ -1,0 +1,82 @@
+{
+  "created_at": "2026-12-10T12:45:00+02:00",
+  "development_data": {
+    "never_used_as": "a generalization test, and never mixed into this evaluation",
+    "task_set": "the existing E3 task set from configs/descriptive-protocol-v1.json",
+    "used_for": "development only"
+  },
+  "generator": {
+    "cell_values": [
+      0,
+      1
+    ],
+    "grid_rule": "python random.Random(seed); each grid is 3x3 built row-major with rng.randrange(2) per cell",
+    "grid_size": 3,
+    "module": "solver.evalgen"
+  },
+  "hidden_from_solver": [
+    "rule names",
+    "rule definitions",
+    "query answers",
+    "part labels"
+  ],
+  "limits": "Each rule is a single program over one fixed 3x3 grid size with binary cells and a small support set. Nothing here measures generalization beyond this vocabulary or beyond these shapes.",
+  "parts": {
+    "part_a": "rules inside the solver's primitive vocabulary that are absent from the development set",
+    "part_b": "rules outside the solver's primitive vocabulary, included so a failure is visible"
+  },
+  "purpose": "Held-out evaluation set for the independent E3 solver. The rules below are defined in solver/evalgen.py and appear nowhere in the development task set. This file was written and hashed before the pilot ran; the pilot artifact records its hash.",
+  "revisions": [
+    {
+      "before_any_run": true,
+      "change": "part_b rule swap_outer_rows replaced by parity_conditional",
+      "reason": "a test showed swap_outer_rows equals the solver primitive flipud on 3x3 grids, so it was inside the vocabulary and not an honest out-of-vocabulary case; the replacement depends on a global count and no fixed program can reproduce it on every grid"
+    }
+  ],
+  "rules": {
+    "part_a": [
+      "rotate180",
+      "flip_vertical",
+      "shift_left",
+      "shift_right",
+      "transpose_then_invert",
+      "rotate270"
+    ],
+    "part_b": [
+      "border_invert",
+      "parity_conditional",
+      "diagonal_invert",
+      "add_row_parity"
+    ]
+  },
+  "schema": "ab.e3.solver.eval.v1",
+  "seeds": {
+    "part_a": 7001,
+    "part_b": 7002
+  },
+  "sha256": "b9b94c87013c19300eaed6edccf193ec96a38743eef949911b2c5d3efacfaf99",
+  "sizes": {
+    "queries_per_rule": 8,
+    "support_pairs": 3
+  },
+  "solver": {
+    "max_depth": 2,
+    "module": "solver.solver",
+    "primitives": [
+      "id",
+      "rot90",
+      "rot180",
+      "rot270",
+      "fliplr",
+      "flipud",
+      "transpose",
+      "anti_transpose",
+      "invert",
+      "shift_up",
+      "shift_down",
+      "shift_left",
+      "shift_right"
+    ],
+    "search_order": "identity, then each single primitive, then each ordered pair of primitives, in the fixed order of solver/dsl.py PRIMITIVES; first program consistent with every support pair is the induced program"
+  }
+}
