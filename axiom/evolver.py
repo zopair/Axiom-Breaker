@@ -5,7 +5,12 @@ class HybridEvolver:
  def __init__(self,seed=7,max_depth=5,max_nodes=64,time_budget=1.0,evaluation_budget=1000): self.rng=random.Random(seed); self.max_depth=max_depth; self.max_nodes=max_nodes; self.time_budget=time_budget; self.evaluation_budget=evaluation_budget
  def candidates(self,macros=()):
   seeds=[node("sqrt",node("+",node("sq","x1"),node("sq","x2"))),node("+",node("sq","x1"),node("sq","x2")),node("sqrt",node("*","x1","x1"))]
-  seeds.extend(m["ast"] for m in macros if isinstance(m,dict) and "ast" in m); seen=set()
+  for macro in macros:
+   if isinstance(macro,dict) and "ast" in macro:
+    seeds.append(macro["ast"])
+    # One-step macro composition: reuse a prior expression in a new task.
+    seeds.append(node("+",macro["ast"],1.0))
+  seen=set()
   for e in seeds:
    k=repr(e)
    if k not in seen and size(e)<=self.max_nodes: seen.add(k); yield e
