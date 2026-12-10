@@ -245,45 +245,115 @@ def rmst(records, tau):
     }
 
 
-def rmst_ratio(records_a, records_b, tau, n_boot=4000, seed=20261210):
-    """Ratio of RMST between two arms with a paired bootstrap interval.
+def rmst_contrast(records_a, records_b, tau, n_boot=4000, seed=20261210):
+    """RMST ratio and difference between two arms, with paired bootstrap intervals.
 
     ``records_a`` and ``records_b`` must be aligned by seed: index i of each
-    list is the same dataset seed, so the bootstrap resamples seeds jointly.
+    list is the same dataset seed, so the bootstrap resamples seeds jointly and
+    the two arms stay paired.
+
+    Both statistics are reported with the direction convention fixed by the
+    protocol, so a reader never has to guess which way is better:
+
+    * ``ratio = RMST(a) / RMST(b)``
+    * ``difference = RMST(a) - RMST(b)``
+
+    In the memory experiment ``a`` is the no-memory arm and ``b`` is the memory
+    arm, so a ratio above 1 and a positive difference both mean memory reaches
+    the target sooner. Censoring is handled inside :func:`rmst`; no run is
+    imputed or dropped.
     """
     if len(records_a) != len(records_b):
         raise ValueError("arms must be paired by seed")
     ra = rmst(records_a, tau)
     rb = rmst(records_b, tau)
-    if rb["rmst"] <= 0:
-        raise ValueError("denominator RMST is zero; ratio undefined")
-    observed = ra["rmst"] / rb["rmst"]
+    if rb["rmst"] <= 0 or ra["rmst"] <= 0:
+        raise ValueError("an arm has zero RMST; ratio undefined")
+    ratio = ra["rmst"] / rb["rmst"]
+    difference = ra["rmst"] - rb["rmst"]
     rng = random.Random(seed)
     n = len(records_a)
-    boots = []
+    ratios = []
+    diffs = []
     for _ in range(n_boot):
         idx = [rng.randrange(n) for _ in range(n)]
         a = rmst([records_a[i] for i in idx], tau)["rmst"]
         b = rmst([records_b[i] for i in idx], tau)["rmst"]
-        if b > 0:
-            boots.append(a / b)
-    boots.sort()
-    lo = boots[int(0.025 * (len(boots) - 1))]
-    hi = boots[int(0.975 * (len(boots) - 1))]
+        if a > 0 and b > 0:
+            ratios.append(a / b)
+            diffs.append(a - b)
+    if not ratios:
+        raise ValueError("bootstrap produced no usable resamples")
+    ratios.sort()
+    diffs.sort()
+
+    def pct(sorted_vals, q):
+        return sorted_vals[int(q * (len(sorted_vals) - 1))]
+
     return {
-        "ratio": observed,
-        "ci95": [lo, hi],
+        "ratio": ratio,
+        "ratio_ci95": [pct(ratios, 0.025), pct(ratios, 0.975)],
+        "ratio_ci90": [pct(ratios, 0.05), pct(ratios, 0.95)],
+        "difference": difference,
+        "difference_ci95": [pct(diffs, 0.025), pct(diffs, 0.975)],
         "arm_a": ra,
         "arm_b": rb,
-        "bootstrap_resamples": len(boots),
+        "bootstrap_resamples": len(ratios),
         "bootstrap_seed": seed,
+    }
+
+
+def equivalence_from_interval(ratio_ci, margin):
+    """CI-within-margin equivalence rule on a ratio, at the protocol margin.
+
+    This is the two one-sided tests at ``alpha`` per side expressed as an
+    interval rule: equivalence is declared when the ``1 - 2*alpha`` interval of
+    the ratio lies entirely inside ``[exp(-margin), exp(+margin)]``. The
+    interval here is the paired-seed bootstrap interval of the RMST ratio, so
+    censoring is handled by the estimator rather than by discarding runs.
+
+    The rule is only as good as the interval's coverage. Coverage of the
+    percentile bootstrap at these sample sizes has not been verified, so a
+    positive result is supportive evidence, not a confirmatory equivalence
+    claim.
+    """
+    lo, hi = float(ratio_ci[0]), float(ratio_ci[1])
+    if lo <= 0 or hi <= 0:
+        raise ValueError("ratio interval must be positive")
+    lo_l, hi_l = math.log(lo), math.log(hi)
+    return {
+        "equivalent": bool(lo_l > -margin and hi_l < margin),
+        "log_ci": [lo_l, hi_l],
+        "margin": margin,
+        "ratio_bounds": [math.exp(-margin), math.exp(margin)],
+    }
+
+
+def rmst_ratio(records_a, records_b, tau, n_boot=4000, seed=20261210):
+    """Deprecated alias kept for the cycle 2 call sites; use :func:`rmst_contrast`."""
+    out = rmst_contrast(records_a, records_b, tau, n_boot, seed)
+    return {
+        "ratio": out["ratio"],
+        "ci95": out["ratio_ci95"],
+        "arm_a": out["arm_a"],
+        "arm_b": out["arm_b"],
+        "bootstrap_resamples": out["bootstrap_resamples"],
+        "bootstrap_seed": out["bootstrap_seed"],
     }
 
 
 # ---------------------------------------------------------------- paired tests
 
 def tost_paired(diffs, margin, alpha=0.05):
-    """Two one-sided t tests on paired differences against +/- ``margin``."""
+    """Two one-sided t tests on paired differences against +/- ``margin``.
+
+    Valid only for paired observations that are all observed. It must not be
+    applied to censored run times: a censoring cap is a lower bound on the
+    solve time, not a solve time, and using it as one biases the comparison.
+    :func:`bench.verify.tost_on_censored_times` raises for that case on
+    purpose; equivalence with censored runs uses
+    :func:`equivalence_from_interval` on the RMST ratio instead.
+    """
     n = len(diffs)
     if n < 2:
         raise ValueError("need at least two pairs")
