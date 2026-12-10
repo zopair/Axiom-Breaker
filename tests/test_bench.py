@@ -15,6 +15,13 @@ if ROOT not in sys.path:
 
 from bench import claims, leak_audit, protocol, stats, verify  # noqa: E402
 
+try:  # the runner imports the engine, which is present in the repository tree
+    from bench import runner  # noqa: E402
+    HAVE_RUNNER = True
+except Exception:  # pragma: no cover - only when axiom/ is not importable
+    runner = None
+    HAVE_RUNNER = False
+
 BENCH_DIR = os.path.join(ROOT, "bench")
 
 
@@ -548,6 +555,151 @@ class FrozenProtocolFileTests(unittest.TestCase):
         for name, exp in data["experiments"].items():
             self.assertTrue(exp["may_not_infer"], name)
             self.assertTrue(exp["reported_quantities"], name)
+
+
+class GenerationConfigTests(unittest.TestCase):
+    """Cycle 6: the data-generation rules are recorded in their own frozen file
+    with its own hash, and the runner refuses to run when either document is
+    altered or when the two disagree."""
+
+    GEN_PATH = os.path.join(ROOT, "configs", "descriptive-generation-v1.json")
+    PROTOCOL_PATH = os.path.join(ROOT, "configs", "descriptive-protocol-v1.json")
+    GEN_SHA = "167836fd1121cfb7c567748c4d998768247cd02324a8a9dcae382aef810fdd3b"
+    PROTOCOL_SHA = "a570bba48680f7a2e797adeeb159973579c8caddb7f785dababb6d525311ed93"
+
+    def _load(self, path):
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def _refreeze(self, data):
+        body = {k: v for k, v in data.items() if k != "sha256"}
+        return protocol.freeze(body)["sha256"]
+
+    def test_generation_hash_reproduces(self):
+        data = self._load(self.GEN_PATH)
+        self.assertEqual(self._refreeze(data), data["sha256"])
+        self.assertEqual(data["sha256"], self.GEN_SHA)
+
+    def test_protocol_hash_is_unchanged_by_this_cycle(self):
+        data = self._load(self.PROTOCOL_PATH)
+        self.assertEqual(self._refreeze(data), data["sha256"])
+        self.assertEqual(data["sha256"], self.PROTOCOL_SHA)
+
+    def test_generation_records_the_sampler_algorithm(self):
+        gen = self._load(self.GEN_PATH)
+        sampler = gen["sampler"]
+        self.assertIn("random.Random(seed)", sampler["algorithm"])
+        self.assertIn("uniform", sampler["algorithm"])
+        self.assertEqual(sampler["constants"]["x1_high"], 10.0)
+        self.assertEqual(sampler["filtering"], "none; every draw is kept in order")
+
+    def test_generation_records_sample_sizes_and_seed_derivation(self):
+        gen = self._load(self.GEN_PATH)
+        self.assertEqual(gen["E1"]["sample_sizes"], {"train": 80, "holdout": 120})
+        self.assertEqual(gen["E2"]["sample_sizes"], {"train": 60, "holdout": 100})
+        for experiment in ("E1", "E2"):
+            derivation = gen[experiment]["seed_derivation"]
+            self.assertEqual(derivation["train_seed"], "dataset_seed")
+            self.assertEqual(derivation["offset"], 10000)
+            self.assertIn("dataset_seed + 10000", derivation["holdout_seed"])
+
+    def test_generation_records_the_grid_algorithm_and_constants(self):
+        gen = self._load(self.GEN_PATH)
+        grid = gen["E3"]["grid_generator"]
+        self.assertEqual(grid["constants"]["multiplier"], 1103515245)
+        self.assertEqual(grid["constants"]["increment"], 12345)
+        self.assertEqual(grid["constants"]["modulus"], 2 ** 31)
+        self.assertEqual(grid["size"], 3)
+        self.assertEqual(grid["counter_start"], 505)
+        self.assertEqual(gen["E3"]["family_order"],
+                         ["rotate90", "flip_h", "transpose", "invert", "shift_down",
+                          "rotate90_invert"])
+
+    def test_generation_agrees_with_the_frozen_protocol(self):
+        self.assertTrue(HAVE_RUNNER, "runner must be importable for this check")
+        gen = self._load(self.GEN_PATH)
+        config = self._load(self.PROTOCOL_PATH)
+        self.assertEqual(runner.check_generation(gen, config), [])
+
+    def test_a_seed_disagreement_is_reported(self):
+        gen = self._load(self.GEN_PATH)
+        config = self._load(self.PROTOCOL_PATH)
+        gen["E1"]["dataset_seeds"] = gen["E1"]["dataset_seeds"][:-1]
+        problems = runner.check_generation(gen, config)
+        self.assertTrue(any("E1 dataset seeds" in p for p in problems), problems)
+
+    def test_the_e3_split_is_inside_each_family(self):
+        gen = self._load(self.GEN_PATH)
+        split = gen["E3"]["split"]
+        self.assertEqual(split["actual_method"], "within_family_stratified")
+        self.assertEqual(split["per_family"], {"train": 20, "validation": 10, "test": 10})
+        self.assertIn("no rule is held out", split["consequence"])
+
+    def test_the_generated_split_matches_the_recorded_method(self):
+        config = self._load(self.PROTOCOL_PATH)
+        exp = config["experiments"]["E3"]
+        generated = protocol.grid_families(
+            seed=exp["generator_seed"], families=exp["families"],
+            tasks_per_split=(exp["tasks_per_split"]["train"],
+                             exp["tasks_per_split"]["validation"],
+                             exp["tasks_per_split"]["test"]),
+            size=exp["grid_size"])
+        for name, parts in generated["families"].items():
+            self.assertEqual(len(parts["train"]), 20, name)
+            self.assertEqual(len(parts["validation"]), 10, name)
+            self.assertEqual(len(parts["test"]), 10, name)
+            # every family reaches the test split: no rule is held out
+            for task in parts["test"]:
+                self.assertTrue(task["task_id"].startswith(name + "-"), task["task_id"])
+
+    def test_runner_does_not_use_the_rule_level_split(self):
+        source = open(os.path.join(ROOT, "bench", "runner.py"), encoding="utf-8").read()
+        self.assertNotIn("grid_splits_by_rule", source)
+
+    def test_split_label_correction_is_recorded(self):
+        gen = self._load(self.GEN_PATH)
+        config = self._load(self.PROTOCOL_PATH)
+        correction = gen["corrections"]["E3_split_unit"]
+        self.assertEqual(correction["frozen_protocol_says"],
+                         "experiments.E3.split_unit = 'rule_family'")
+        self.assertTrue(correction["actual_behaviour"].startswith("within_family_stratified"))
+        # the frozen field is left verbatim, which is why the hash still reproduces
+        self.assertEqual(config["experiments"]["E3"]["split_unit"], "rule_family")
+
+    @unittest.skipUnless(HAVE_RUNNER, "runner must be importable for this check")
+    def test_runner_refuses_a_tampered_generation_config(self):
+        gen = self._load(self.GEN_PATH)
+        gen["E3"]["tasks_per_family"] = 41  # body changed, recorded hash kept
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "generation.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(gen, fh)
+            with self.assertRaises(SystemExit) as caught:
+                runner.main(["--config", self.PROTOCOL_PATH,
+                             "--generation-config", path,
+                             "--out", os.path.join(tmp, "out.json")])
+        self.assertIn("generation config hash does not reproduce", str(caught.exception))
+
+    @unittest.skipUnless(HAVE_RUNNER, "runner must be importable for this check")
+    def test_runner_refuses_disagreeing_documents(self):
+        gen = self._load(self.GEN_PATH)
+        gen["E2"]["budget_evaluations"] = 251  # internally consistent, but disagrees
+        gen["sha256"] = self._refreeze(gen)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "generation.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(gen, fh)
+            with self.assertRaises(SystemExit) as caught:
+                runner.main(["--config", self.PROTOCOL_PATH,
+                             "--generation-config", path,
+                             "--out", os.path.join(tmp, "out.json")])
+        self.assertIn("E2 budget disagrees", str(caught.exception))
+
+    @unittest.skipUnless(HAVE_RUNNER, "runner must be importable for this check")
+    def test_runner_reads_sample_sizes_from_the_generation_config(self):
+        gen = self._load(self.GEN_PATH)
+        self.assertEqual(runner._sampling(gen, "E1"), (80, 120, 10000))
+        self.assertEqual(runner._sampling(gen, "E2"), (60, 100, 10000))
 
 
 if __name__ == "__main__":
