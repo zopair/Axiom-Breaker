@@ -1,0 +1,51 @@
+{
+  "context": {
+    "config_path": "configs/descriptive-protocol-v1.json",
+    "config_sha256": "5e3fd502b7e7227ae5c73436a97c546060eab9c97ed6a1ba8847fae343ae5918",
+    "evidence": {
+      "/downloads/ab-report/artifacts/raw/descriptive-runs-v1.json": "0e7b937ff364fabd5826ac042b75519ef21252d868d5941e4ec480ce7372436c",
+      "/downloads/ab-report/artifacts/raw/descriptive-runs-v2.json": "75e139d30092d09b2318ac9e1f25661c1a9bece40a2590cdcdd285f65a332aae",
+      "/downloads/ab-report/bench/configs/descriptive-generation-v1.json": "a46514dcbcbbd376543f94c05532c99f7f96cb8f80e8275354fdb4f167c9f37e"
+    },
+    "gate_version": "2.0.0"
+  },
+  "document_sha256": "1b954438336f28c11d3de2ffe66915bb3870b99f769f57af4d6b71ad9dff6c4d",
+  "gate_version": "2.0.0",
+  "ok": true,
+  "result": {
+    "blocked_claims": [],
+    "claims": [
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "instrument",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      }
+    ],
+    "ok": true,
+    "prose": {
+      "allowed": true,
+      "hits": [],
+      "n_hits": 0
+    }
+  }
+}
