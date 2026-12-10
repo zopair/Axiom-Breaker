@@ -12,7 +12,7 @@ ROOT = os.path.dirname(HERE)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from bench import leak_audit, protocol, stats, verify  # noqa: E402
+from bench import claims, leak_audit, protocol, stats, verify  # noqa: E402
 
 BENCH_DIR = os.path.join(ROOT, "bench")
 
@@ -360,6 +360,112 @@ class ProtocolTests(unittest.TestCase):
     def test_grid_generator_refuses_an_exhausted_space(self):
         with self.assertRaises(ValueError):
             protocol.grid_families(seed=1, families=["rotate90"], tasks_per_split=(20, 10, 10), size=1)
+
+
+class ClaimsTests(unittest.TestCase):
+    """The gate must refuse what the experiments cannot support, and still work
+    when the evidence a claim needs actually exists."""
+
+    def test_accuracy_is_refused_without_an_independent_solver(self):
+        out = claims.evaluate({"kind": "accuracy", "experiment": "E3",
+                               "text": "task accuracy of 1.00"}, {})
+        self.assertFalse(out["allowed"])
+        self.assertTrue(any("no independent solver" in r for r in out["reasons"]))
+
+    def test_accuracy_would_pass_if_a_solver_existed(self):
+        out = claims.evaluate({"kind": "accuracy", "experiment": "E3",
+                               "text": "task accuracy of 0.90"},
+                              {"independent_solver": True})
+        self.assertTrue(out["allowed"], out["reasons"])
+
+    def test_discovery_needs_a_target_outside_the_grammar(self):
+        blocked = claims.evaluate({"kind": "discovery", "experiment": "E1",
+                                   "text": "the engine discovered the law"},
+                                  {"independent_solver": True,
+                                   "target_absent_from_grammar": False})
+        self.assertFalse(blocked["allowed"])
+        allowed = claims.evaluate({"kind": "discovery", "experiment": "E1",
+                                   "text": "the engine reached a target outside the grammar"},
+                                  {"independent_solver": True,
+                                   "target_absent_from_grammar": True})
+        self.assertTrue(allowed["allowed"], allowed["reasons"])
+
+    def test_memory_improvement_is_refused(self):
+        out = claims.evaluate({"kind": "memory_improvement", "experiment": "E2",
+                               "text": "memory cut the search time"}, {})
+        self.assertFalse(out["allowed"])
+
+    def test_equivalence_and_superiority_are_refused(self):
+        for kind in ("equivalence", "superiority", "learning", "generalization"):
+            out = claims.evaluate({"kind": kind, "experiment": "E2", "text": "x"}, {})
+            self.assertFalse(out["allowed"], kind)
+
+    def test_descriptive_claim_needs_its_evidence(self):
+        ok = claims.evaluate({"kind": "descriptive", "experiment": "E2",
+                              "text": "solve index 0 with memory, censored at 250 without",
+                              "evidence": "reports/descriptive-protocol-ar.md"}, {})
+        self.assertTrue(ok["allowed"], ok["reasons"])
+        missing = claims.evaluate({"kind": "descriptive", "experiment": "E2",
+                                   "text": "solve index 0"}, {})
+        self.assertFalse(missing["allowed"])
+
+    def test_unknown_kind_is_refused(self):
+        out = claims.evaluate({"kind": "victory", "experiment": "E1", "text": "x"}, {})
+        self.assertFalse(out["allowed"])
+
+    def test_prose_scan_catches_claim_language(self):
+        for text in ("the engine proves a 1.0 accuracy", "دقة 100% على المهام",
+                     "memory is better than no memory", "p < 0.05"):
+            self.assertFalse(claims.scan_text(text)["allowed"], text)
+        self.assertTrue(claims.scan_text("solve index per seed, censored at 250")["allowed"])
+
+    def test_document_check_aggregates(self):
+        doc = {"claims": [{"kind": "accuracy", "experiment": "E3", "text": "accuracy 1.0"},
+                          {"kind": "descriptive", "experiment": "E1", "text": "index 184",
+                           "evidence": "configs/descriptive-protocol-v1.json"}],
+               "prose": "descriptive run log"}
+        out = claims.check_document(doc, {})
+        self.assertFalse(out["ok"])
+        self.assertEqual(len(out["blocked_claims"]), 1)
+
+
+class FrozenProtocolFileTests(unittest.TestCase):
+    """The committed descriptive protocol must stay reproducible and free of the
+    statistical conditions that were withdrawn."""
+
+    PATH = os.path.join(ROOT, "configs", "descriptive-protocol-v1.json")
+
+    def _load(self):
+        with open(self.PATH, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_hash_reproduces(self):
+        data = self._load()
+        self.assertTrue(protocol.verify_freeze({"config": {k: v for k, v in data.items()
+                                                           if k != "sha256"},
+                                                "sha256": data["sha256"]}))
+
+    def test_no_statistical_success_conditions_remain(self):
+        data = self._load()
+        for name, exp in data["experiments"].items():
+            self.assertNotIn("success_criteria", exp, name)
+            self.assertNotIn("pilot", exp, name)
+        for key, value in data["claim_policy"].items():
+            if isinstance(value, bool):
+                self.assertFalse(value, key)
+
+    def test_statuses_are_descriptive(self):
+        data = self._load()
+        self.assertEqual(data["experiments"]["E1"]["status"], "descriptive")
+        self.assertEqual(data["experiments"]["E2"]["status"], "descriptive")
+        self.assertEqual(data["experiments"]["E3"]["status"], "task_set_only")
+        self.assertEqual(data["status"], "descriptive_only")
+
+    def test_every_experiment_states_what_may_not_be_inferred(self):
+        data = self._load()
+        for name, exp in data["experiments"].items():
+            self.assertTrue(exp["may_not_infer"], name)
+            self.assertTrue(exp["reported_quantities"], name)
 
 
 if __name__ == "__main__":
