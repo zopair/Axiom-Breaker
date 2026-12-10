@@ -1,0 +1,44 @@
+{
+  "context": {
+    "config_path": "/downloads/ab-report/bench/configs/descriptive-protocol-v1.json",
+    "config_sha256": "5e3fd502b7e7227ae5c73436a97c546060eab9c97ed6a1ba8847fae343ae5918",
+    "evidence": {
+      "/downloads/ab-report/artifacts/raw/descriptive-runs-v1.json": "0e7b937ff364fabd5826ac042b75519ef21252d868d5941e4ec480ce7372436c"
+    },
+    "gate_version": "2.0.0"
+  },
+  "document_sha256": "4c24337ddec7145879e23141414477dac6ef9212cec676fd0a0ae60babe1795d",
+  "gate_version": "2.0.0",
+  "ok": true,
+  "result": {
+    "blocked_claims": [],
+    "claims": [
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      }
+    ],
+    "ok": true,
+    "prose": {
+      "allowed": true,
+      "hits": [],
+      "n_hits": 0
+    }
+  }
+}
