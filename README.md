@@ -53,7 +53,7 @@ Copyright © 2026 **Aly Hussein Zopair (علي حسين زبير ALY HUSSEIN ZOP
 
 ## Neuro-Symbolic Discovery & Compression Loop
 
-`main.py` is a single-file, standard-library implementation of the four pillars:
+`discovery/main.py` is a single-file, standard-library implementation of the four pillars:
 a **skeptic** that critiques a theory and, with no API key, falls back to a
 deterministic residual-signature analysis; an **evolver** doing genetic
 programming over expression trees and grid programs with parsimony pressure
@@ -70,10 +70,10 @@ a 3% relative error.
 ### Execution Environment & Verification Note
 
 Every number in this section and in `benchmark_report.md` was measured in a local,
-deterministic run of `python main.py` in an isolated environment: no network call,
+deterministic run of `python discovery/main.py` in an isolated environment: no network call,
 no model download, no API key. The discovered rule and the verbose human baseline
 are measured through the same functions on the same rows in the same process, and
-held-out rows are never shown to the evolver. `.github/workflows/benchmark.yml` is
+held-out rows are never shown to the evolver. `.github/workflows/discovery-benchmark.yml` is
 attached as a ready template for automated runs; while the account's Actions
 billing flag is off, no job starts, and nothing here is a CI result.
 
