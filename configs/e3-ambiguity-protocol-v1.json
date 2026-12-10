@@ -1,0 +1,87 @@
+{
+  "bounds": {
+    "ambiguous_max_attempts": 400,
+    "coincidental_max_attempts": 2000,
+    "identifying_max_attempts": 200
+  },
+  "claims_forbidden": [
+    "generalization",
+    "ARC-AGI",
+    "general intelligence",
+    "superiority"
+  ],
+  "created_at": "2026-12-10T13:30:00+02:00",
+  "decision_rules": {
+    "first_consistent": "first program in the fixed enumeration that fits the support pairs; never abstains (the previous round's rule)",
+    "unanimous": "predict only when every behaviour consistent with the support pairs agrees on that query; abstain otherwise"
+  },
+  "families": {
+    "ambiguous": "support grids where two programs agree, query grids where they disagree; required outcome is abstention",
+    "coincidental": "true rule outside the space (global property of the grid) with exactly one wrong fit in the space; required outcome is abstention",
+    "coincidental_support_6": "the same four outside rules with six support pairs, to see whether a unique wrong fit still occurs",
+    "identifying": "support pairs from a program in the space, chosen so every consistent behaviour agrees on the queries; required outcome is a prediction"
+  },
+  "identifying_programs": [
+    [
+      "rot90"
+    ],
+    [
+      "shift_down"
+    ],
+    [
+      "transpose",
+      "invert"
+    ],
+    [
+      "fliplr"
+    ]
+  ],
+  "limits": "Binary 3x3 grids, program depth at most 2, one seed per family, 3 support pairs in the main families, and required outcomes fixed by construction rather than by a solver.",
+  "not_re_run": "the previous round's evaluation (artifacts/raw/e3-solver-pilot-v1.json) is untouched and not re-run",
+  "outside_rules": [
+    "row_parity_shift",
+    "column_sum_invert",
+    "checker_flip",
+    "diagonal_mirror_flip"
+  ],
+  "probe": {
+    "measures": [
+      "no_fit",
+      "one_fit_wrong",
+      "one_fit_right",
+      "many_fits"
+    ],
+    "samples": 20,
+    "support_sizes": [
+      3,
+      6,
+      9
+    ]
+  },
+  "purpose": "Tests whether the solver abstains when the support pairs do not decide the query. Every query carries an outcome the protocol requires, decided by construction. Written and hashed before the run; the artifact records this hash.",
+  "rules_under_test": [
+    "first_consistent",
+    "unanimous"
+  ],
+  "schema": "ab.e3.solver.ambiguity.protocol.v1",
+  "scoring": {
+    "required_abstain": "abstention required; predicting counts as a wrong prediction even if it equals the answer",
+    "required_predict": "prediction required; abstaining counts as a missed opportunity"
+  },
+  "seeds": {
+    "probe": 9201,
+    "tasks": 9101
+  },
+  "sha256": "8e8d5d64bb399902ceb0c79435e95e08a9e0a8a0ec11cd43b1b09a41f04761cc",
+  "sizes": {
+    "ambiguous_tasks": 6,
+    "identifying_tasks": 4,
+    "queries": 4,
+    "support_pairs": 3
+  },
+  "space": {
+    "max_depth": 2,
+    "note": "same program space as the previous round, so the only change is the decision rule",
+    "primitives_source": "solver/dsl.py (unchanged from research/e3-independent-solver-v1)"
+  }
+}
