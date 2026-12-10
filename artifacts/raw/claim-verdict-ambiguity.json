@@ -1,0 +1,49 @@
+{
+  "context": {
+    "config_path": "/downloads/ab-amb/configs/e3-ambiguity-protocol-v1.json",
+    "config_sha256": "7ea103df0ebe4d73b59b4c137153be61a0c87f17e519993804c5ce76fbe833ec",
+    "evidence": {
+      "/downloads/ab-amb/artifacts/raw/e3-ambiguity-pilot-v1.json": "90afcda3873cc96e83191f4a0f2804761bc069192398556f51bcc8015187f5b1"
+    },
+    "gate_version": "2.0.0"
+  },
+  "document_sha256": "a34e7564eff71b144a24e6ddc7724dc074e77ea628c90b1d83a2a4615bbfc32c",
+  "gate_version": "2.0.0",
+  "ok": true,
+  "result": {
+    "blocked_claims": [],
+    "claims": [
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "instrument",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      }
+    ],
+    "ok": true,
+    "prose": {
+      "allowed": true,
+      "hits": [],
+      "n_hits": 0
+    }
+  }
+}
