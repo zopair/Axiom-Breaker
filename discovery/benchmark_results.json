@@ -1,0 +1,149 @@
+{
+ "feynman": [
+  {
+   "id": "I.18.4",
+   "name": "torque",
+   "max_relative_error": 0.0,
+   "discovered": "(sin(x2) * (x1 * x0))",
+   "human": "tau = r * F * sin(theta)",
+   "discovered_nodes": 6,
+   "human_nodes": 6,
+   "discovered_fidelity": 1.0,
+   "human_fidelity": 1.0,
+   "discovered_us_per_row": 1.252,
+   "human_us_per_row": 1.13,
+   "search_seconds": 6.15,
+   "evaluations": 27229,
+   "verdict": "PROVED"
+  },
+  {
+   "id": "I.39.22",
+   "name": "ideal gas",
+   "max_relative_error": 0.0,
+   "discovered": "(x2 / ((x3 / x0) / x1))",
+   "human": "P = n * k * T / V",
+   "discovered_nodes": 7,
+   "human_nodes": 7,
+   "discovered_fidelity": 1.0,
+   "human_fidelity": 1.0,
+   "discovered_us_per_row": 1.342,
+   "human_us_per_row": 1.383,
+   "search_seconds": 6.25,
+   "evaluations": 29508,
+   "verdict": "PROVED"
+  },
+  {
+   "id": "I.12.2",
+   "name": "coulomb",
+   "max_relative_error": 2.467138,
+   "discovered": "sq(((((exp(exp(tanh(sq(x1)))) * 1) + (sq((6.686 / x2)) * 1618)) + (sq((7.538 / x2)) * 1618)) + (sq((sqrt(x1) * x0)) * 2191)))",
+   "human": "F = k * q1 * q2 / r^2, k = 8.99e9",
+   "discovered_nodes": 30,
+   "human_nodes": 9,
+   "discovered_fidelity": 0.760252,
+   "human_fidelity": 1.0,
+   "discovered_us_per_row": 6.476,
+   "human_us_per_row": 1.663,
+   "search_seconds": 23.77,
+   "evaluations": 25233,
+   "verdict": "FAILED / NO GAIN"
+  },
+  {
+   "id": "I.10.7",
+   "name": "relativistic mass",
+   "max_relative_error": 0.03048,
+   "discovered": "(x0 / cos(x1))",
+   "human": "m = m0 / sqrt(1 - v^2), c = 1",
+   "discovered_nodes": 4,
+   "human_nodes": 7,
+   "discovered_fidelity": 0.999104,
+   "human_fidelity": 1.0,
+   "discovered_us_per_row": 0.763,
+   "human_us_per_row": 1.374,
+   "search_seconds": 5.67,
+   "evaluations": 26675,
+   "verdict": "FAILED / NO GAIN"
+  }
+ ],
+ "noise_control": {
+  "best_fidelity_on_noise": -6e-06,
+  "verdict": "NO_RELATIONSHIP",
+  "criterion": "held-out fidelity below 0.90 means no relationship was learned",
+  "expression": "7"
+ },
+ "macro_reuse": {
+  "task_a": {
+   "expression": "(x1 * (x0 * sin(x2)))",
+   "fidelity": 1.0,
+   "evaluations": 5187
+  },
+  "task_b_without_vault": {
+   "expression": "((((x0 * x2) * sqrt(x3)) + (x0 / sqrt((4.343 / sqrt((sq((x3 * -1.26)) - x0)))))) * x1)",
+   "fidelity": 0.956437,
+   "evaluations": 5136,
+   "nodes": 21
+  },
+  "task_b_with_vault": {
+   "expression": "(exp(sqrt((torque(x0, (x3 + log(torque(x1, 0.5, log(((x3 / 0.5) + tanh(x2)))))), x2) + (x1 - x0)))) + log(torque(torque(x0, x3, x2), x0, x2)))",
+   "fidelity": 0.95569,
+   "evaluations": 5135,
+   "nodes": 31
+  },
+  "verdict": "FAILED / NO GAIN"
+ },
+ "grid": [
+  {
+   "name": "recolour 1 to 2",
+   "discovered": "recol(1->2)",
+   "human": "for each cell: if 1 then 2 else 0 (a written-out conditional)",
+   "discovered_nodes": 1,
+   "human_nodes": 5,
+   "fidelity": 1.0,
+   "evaluations": 3780,
+   "verdict": "PROVED"
+  },
+  {
+   "name": "horizontal mirror",
+   "discovered": "mirror_h(id)",
+   "human": "for each row: copy cells right-to-left (a written-out loop)",
+   "discovered_nodes": 2,
+   "human_nodes": 4,
+   "fidelity": 1.0,
+   "evaluations": 3780,
+   "verdict": "PROVED"
+  },
+  {
+   "name": "rot180",
+   "discovered": "rot180(id)",
+   "human": "for each cell: copy from (n-1-r, n-1-c) (a written-out loop)",
+   "discovered_nodes": 2,
+   "human_nodes": 3,
+   "fidelity": 1.0,
+   "evaluations": 3780,
+   "verdict": "PROVED"
+  }
+ ],
+ "closed_loop": {
+  "id": "I.10.7",
+  "rounds": [
+   {
+    "round": 0,
+    "expression": "(x0 + x1)",
+    "held_out_fidelity": 0.974888,
+    "primitives": 12
+   },
+   {
+    "round": 1,
+    "expression": "(x0 + x1)",
+    "held_out_fidelity": 0.974888,
+    "primitives": 13
+   }
+  ],
+  "best_fidelity": 0.974888,
+  "best_expression": "(x0 + x1)",
+  "skeptic_calls": 2
+ },
+ "seconds": 51.42,
+ "fidelity_target": 0.9995,
+ "parsimony_penalty": 0.0007
+}
