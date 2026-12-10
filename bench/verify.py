@@ -109,31 +109,90 @@ def run_times(records):
 
 
 def recompute_experiment(runs_by_arm, tau, margin, alpha=0.05,
-                         n_boot=4000, seed=20261210):
-    """Recompute arm RMSTs, the RMST ratio, its interval and the TOST."""
+                         n_boot=4000, seed=20261210, min_ratio=2.0,
+                         distractor_arm="distractor", baseline_arm="no_memory",
+                         treatment_arm="memory"):
+    """Recompute every arm statistic and the pre-registered success criteria.
+
+    Direction convention (fixed by the protocol, and reported in the output so
+    it cannot be read backwards):
+
+    * ``rmst_ratio = RMST(no_memory) / RMST(memory)``; above 1 means memory
+      reaches the target sooner, and the success condition is ``>= 2``.
+    * ``rmst_difference = RMST(no_memory) - RMST(memory)``; positive means
+      memory is faster, and the success condition is a positive difference
+      whose whole 95% interval is above zero.
+    * distractor equivalence uses ``RMST(distractor) / RMST(no_memory)``, which
+      should sit near 1 when the distractor macro is worthless.
+    """
     arms = sorted(runs_by_arm)
-    result = {"tau": tau, "margin": margin, "alpha": alpha, "arms": {}}
+    result = {
+        "tau": tau,
+        "margin": margin,
+        "alpha": alpha,
+        "direction": {
+            "rmst_ratio": "RMST(no_memory)/RMST(memory); >1 means memory is faster",
+            "rmst_difference": "RMST(no_memory)-RMST(memory); >0 means memory is faster",
+            "distractor_ratio": "RMST(distractor)/RMST(no_memory); ~1 means no effect",
+        },
+        "arms": {},
+    }
     for arm in arms:
         recs = runs_by_arm[arm]
         times = run_times(recs)
         result["arms"][arm] = stats.rmst(times, tau)
         result["arms"][arm]["n_runs"] = len(recs)
-    if "memory" in runs_by_arm and "no_memory" in runs_by_arm:
-        a = runs_by_arm["memory"]
-        b = runs_by_arm["no_memory"]
-        a = sorted(a, key=lambda r: r["dataset_seed"])
-        b = sorted(b, key=lambda r: r["dataset_seed"])
+
+    def paired(a_name, b_name):
+        a = sorted(runs_by_arm[a_name], key=lambda r: r["dataset_seed"])
+        b = sorted(runs_by_arm[b_name], key=lambda r: r["dataset_seed"])
         if [r["dataset_seed"] for r in a] != [r["dataset_seed"] for r in b]:
-            raise ValueError("arms are not paired on dataset_seed")
-        ratio = stats.rmst_ratio(run_times(a), run_times(b), tau, n_boot, seed)
-        result["rmst_ratio"] = ratio
-        diffs = [math.log(max(x, 1e-12)) - math.log(max(y, 1e-12))
-                 for x, y in zip([p[0] for p in run_times(a)], [p[0] for p in run_times(b)])]
-        result["tost_log_time"] = stats.tost_paired(diffs, margin, alpha)
-        result["rmst_difference"] = ratio["arm_a"]["rmst"] - ratio["arm_b"]["rmst"]
-        result["rmst_difference_se"] = math.sqrt(ratio["arm_a"]["se"] ** 2
-                                                 + ratio["arm_b"]["se"] ** 2)
+            raise ValueError(f"arms {a_name} and {b_name} are not paired on dataset_seed")
+        return run_times(a), run_times(b)
+
+    if treatment_arm in runs_by_arm and baseline_arm in runs_by_arm:
+        baseline_times, treatment_times = paired(baseline_arm, treatment_arm)
+        contrast = stats.rmst_contrast(baseline_times, treatment_times, tau, n_boot, seed)
+        result["rmst_ratio"] = contrast["ratio"]
+        result["rmst_ratio_ci95"] = contrast["ratio_ci95"]
+        result["rmst_ratio_ci90"] = contrast["ratio_ci90"]
+        result["rmst_difference"] = contrast["difference"]
+        result["rmst_difference_ci95"] = contrast["difference_ci95"]
+        result["bootstrap_resamples"] = contrast["bootstrap_resamples"]
+        result["bootstrap_seed"] = contrast["bootstrap_seed"]
+        result["success"] = {
+            "ratio_at_least_min": bool(contrast["ratio"] >= min_ratio),
+            "ratio_ci_lower_above_1": bool(contrast["ratio_ci95"][0] > 1.0),
+            "difference_positive_ci_above_zero": bool(
+                contrast["difference"] > 0 and contrast["difference_ci95"][0] > 0),
+            "all_three_required": bool(
+                contrast["ratio"] >= min_ratio
+                and contrast["ratio_ci95"][0] > 1.0
+                and contrast["difference"] > 0
+                and contrast["difference_ci95"][0] > 0),
+        }
+    if distractor_arm in runs_by_arm and baseline_arm in runs_by_arm:
+        distractor_times, baseline_times = paired(distractor_arm, baseline_arm)
+        d_contrast = stats.rmst_contrast(distractor_times, baseline_times, tau, n_boot, seed)
+        result["distractor_ratio"] = d_contrast["ratio"]
+        result["distractor_ratio_ci90"] = d_contrast["ratio_ci90"]
+        result["distractor_equivalence"] = stats.equivalence_from_interval(
+            d_contrast["ratio_ci90"], margin)
     return result
+
+
+def tost_on_censored_times(*_args, **_kwargs):
+    """Refused on purpose.
+
+    Cycle 2 computed TOST on per-seed log run times, using the censoring cap as
+    if it were a solve time. A censoring cap is a lower bound, not a
+    measurement, so that comparison is invalid and is withdrawn. Equivalence
+    with censored runs is tested on the RMST ratio instead, through
+    :func:`bench.stats.equivalence_from_interval`.
+    """
+    raise RuntimeError(
+        "invalid analysis: censoring times are not solve times; "
+        "use equivalence_from_interval on the RMST ratio")
 
 
 def _close(a, b, rel=1e-9, abs_=1e-12):
