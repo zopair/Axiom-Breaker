@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use or discuss this software, please cite it as described below."
+title: "Axiom Breaker"
+type: software
+authors:
+  - family-names: "Zopair"
+    given-names: "Aly Hussein"
+    name-suffix: ""
+version: "0.1.0"
+date-released: "2026-12-10"
+repository-code: "https://github.com/zopair/Axiom-Breaker"
+license: "MIT"
+abstract: >-
+  A zero-dependency research proof of concept for bounded symbolic program
+  search, finite-sample candidate checking, and evidence-backed expression
+  reuse. Its current evidence does not establish general scientific discovery,
+  formal equivalence, or broad out-of-vocabulary generalization.
+keywords:
+  - symbolic program search
+  - program synthesis
+  - empirical verification
+  - reproducible research
+  - research software
