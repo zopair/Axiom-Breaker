@@ -1,0 +1,221 @@
+{
+  "E1": {
+    "acceptance": {
+      "rule": "a candidate is accepted when its worst absolute error over the training points and over the holdout points is at most the tolerance; the first accepted index is the solve index; no acceptance inside the budget means the run is censored at the budget",
+      "tolerance": 1e-09
+    },
+    "budget_evaluations": 250,
+    "dataset_seeds": [
+      1001,
+      1002,
+      1003,
+      1004,
+      1005,
+      1006,
+      1007,
+      1008,
+      1009,
+      1010,
+      1011,
+      1012,
+      1013,
+      1014,
+      1015,
+      1016,
+      1017,
+      1018,
+      1019,
+      1020
+    ],
+    "grammar": {
+      "call": "axiom.evolver.HybridEvolver(seed=19, time_budget=60.0, evaluation_budget=1000000).candidates()",
+      "evaluation_budget": 1000000,
+      "macros": [],
+      "max_depth": 5,
+      "max_nodes": 64,
+      "note": "the evolver's rng is constructed but never used, so the candidate order is a function of the grammar alone",
+      "seed": 19,
+      "time_budget_seconds": 60.0
+    },
+    "macro_selection": {
+      "function": "bench.protocol.select_macro",
+      "rule": "eligible = runs that solved inside budget; the selected expression is the smallest AST by node count, ties broken by smallest dataset seed, then by canonical JSON of the expression"
+    },
+    "sample_sizes": {
+      "holdout": 120,
+      "train": 80
+    },
+    "seed_derivation": {
+      "holdout_seed": "dataset_seed + 10000",
+      "offset": 10000,
+      "train_seed": "dataset_seed"
+    },
+    "target": {
+      "ast": {
+        "args": [
+          {
+            "args": [
+              {
+                "args": [
+                  "x1"
+                ],
+                "op": "sq"
+              },
+              {
+                "args": [
+                  "x2"
+                ],
+                "op": "sq"
+              }
+            ],
+            "op": "+"
+          }
+        ],
+        "op": "sqrt"
+      },
+      "expression": "sqrt(x1^2 + x2^2)"
+    }
+  },
+  "E2": {
+    "acceptance": "same tolerance and rule as E1",
+    "arms": {
+      "distractor": "macros = [{'ast': substitute_last_variable(selected_macro, 'x2', 'x1')}]",
+      "memory": "macros = [{'ast': selected_macro}]",
+      "no_memory": "macros = []",
+      "positive_control": "macros = [{'ast': node('+', selected_macro, 1.0)}]"
+    },
+    "budget_evaluations": 250,
+    "dataset_seeds": [
+      2001,
+      2002,
+      2003,
+      2004,
+      2005,
+      2006,
+      2007,
+      2008,
+      2009,
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020
+    ],
+    "distractor_rule": "rename the last occurrence of x2 to x1 in the selected macro; the expression keeps its node count",
+    "evolver_seed": "dataset_seed",
+    "sample_sizes": {
+      "holdout": 100,
+      "train": 60
+    },
+    "seed_derivation": {
+      "holdout_seed": "dataset_seed + 10000",
+      "offset": 10000,
+      "train_seed": "dataset_seed"
+    },
+    "target": {
+      "ast": null,
+      "derivation": "the E1 macro with 1.0 added: node('+', macro, 1.0)",
+      "expression": "sqrt(x1^2 + x2^2) + 1"
+    }
+  },
+  "E3": {
+    "exhaustion_guard": "max_attempts = 200 * 40 = 8000 candidate grids per family, then ValueError",
+    "family_order": [
+      "rotate90",
+      "flip_h",
+      "transpose",
+      "invert",
+      "shift_down",
+      "rotate90_invert"
+    ],
+    "family_rules": {
+      "flip_h": "each row reversed",
+      "invert": "1 - cell for every cell",
+      "rotate90": "rows of zip(*grid[::-1])",
+      "rotate90_invert": "invert(rotate90(grid))",
+      "shift_down": "last row first, then rows[:-1]",
+      "transpose": "rows of zip(*grid)"
+    },
+    "grid_generator": {
+      "algorithm": "state = counter; for each of size*size cells in row-major order: state = (1103515245 * state + 12345) mod 2^31, then cell = (state >> 16) & 1",
+      "constants": {
+        "bit_mask": 1,
+        "bit_shift": 16,
+        "increment": 12345,
+        "modulus": 2147483648,
+        "multiplier": 1103515245
+      },
+      "counter_increment": "1 per candidate grid, shared across families in family order",
+      "counter_start": 505,
+      "function": "bench.protocol._make_grid(counter, size)",
+      "size": 3
+    },
+    "split": {
+      "actual_method": "within_family_stratified",
+      "consequence": "every rule family appears in all three splits, so the test split contains the same rules as the training split and no rule is held out",
+      "index_ranges": {
+        "test": "tasks[30:40]",
+        "train": "tasks[0:20]",
+        "validation": "tasks[20:30]"
+      },
+      "per_family": {
+        "test": 10,
+        "train": 20,
+        "validation": 10
+      },
+      "split_function_used": "bench.protocol.grid_families",
+      "unused_alternative": "bench.protocol.grid_splits_by_rule holds rules out whole; it exists in the module but the runner does not call it"
+    },
+    "task_id": "f'{family}-{index:03d}', index is the position inside that family's task list",
+    "tasks_per_family": 40,
+    "uniqueness": "grids are unique within a family, compared by json.dumps of the grid; a repeated grid is skipped and the counter advances"
+  },
+  "corrections": {
+    "E3_split_unit": {
+      "actual_behaviour": "within_family_stratified (20/10/10 inside each of the 6 families)",
+      "corrected_in": [
+        "configs/descriptive-generation-v1.json",
+        "reports/descriptive-protocol-ar.md",
+        "bench/protocol.py docstring of grid_families"
+      ],
+      "effect_on_results": "none on the data; the label was wrong, the generator and the split are unchanged, which the identical structural hashes of the re-run confirm",
+      "frozen_protocol_says": "experiments.E3.split_unit = 'rule_family'",
+      "why_the_frozen_field_is_untouched": "editing the frozen protocol would change its hash, and the hash must not change; the field is left verbatim and the correction is recorded here and in the Arabic protocol report"
+    }
+  },
+  "created_at": "2026-12-10T12:35:00+02:00",
+  "engine_reference": {
+    "commit": "7b9be0e09fd8263266f2c783456f4475af55d661",
+    "engine_files_modified": false,
+    "repository": "zopair/Axiom-Breaker"
+  },
+  "frozen_protocol": {
+    "note": "The protocol file is not edited and its hash does not change. This file is a separate object with its own hash; the runner refuses to run unless both hashes reproduce.",
+    "path": "configs/descriptive-protocol-v1.json",
+    "sha256_field": "a570bba48680f7a2e797adeeb159973579c8caddb7f785dababb6d525311ed93",
+    "unchanged_by_this_file": true
+  },
+  "purpose": "Records, explicitly and reproducibly, how the runner generates the data for E1, E2 and E3, so that a third party can regenerate the same inputs from this file alone. It adds no condition and changes no condition of the frozen protocol.",
+  "reproduce": "python -m bench.runner --config configs/descriptive-protocol-v1.json --generation-config configs/descriptive-generation-v1.json --out artifacts/raw/descriptive-runs-v2.json",
+  "sampler": {
+    "algorithm": "r = random.Random(seed); n draws, each draw appends {'x1': r.uniform(0, 10), 'x2': r.uniform(0, 10)}; x1 is drawn before x2 in every draw",
+    "constants": {
+      "x1_high": 10.0,
+      "x1_low": 0.0,
+      "x2_high": 10.0,
+      "x2_low": 0.0
+    },
+    "engine_file": "axiom/benchmarks.py",
+    "filtering": "none; every draw is kept in order",
+    "function": "axiom.benchmarks.samples(seed, n)"
+  },
+  "schema": "ab.descriptive-generation.v1",
+  "sha256": "167836fd1121cfb7c567748c4d998768247cd02324a8a9dcae382aef810fdd3b",
+  "title": "Data generation rules for the frozen descriptive protocol v1"
+}
