@@ -1,0 +1,201 @@
+{
+  "claim_gate": {
+    "allowed_kinds": [
+      "descriptive",
+      "instrument"
+    ],
+    "blocked_kinds": [
+      "accuracy",
+      "generalization",
+      "discovery",
+      "memory_improvement",
+      "superiority",
+      "equivalence",
+      "learning"
+    ],
+    "module": "bench/claims.py",
+    "required_context_keys": [
+      "independent_solver",
+      "inferential_design",
+      "target_absent_from_grammar",
+      "verified_interval_coverage"
+    ]
+  },
+  "claim_policy": {
+    "accuracy_metric": false,
+    "discovery_claim": false,
+    "equivalence_claim": false,
+    "gate_module": "bench/claims.py",
+    "gate_required_for": [
+      "reports",
+      "notebooks",
+      "figure captions",
+      "commit messages"
+    ],
+    "learning_claim": false,
+    "memory_improvement_claim": false,
+    "p_values": false,
+    "rmst_inference": false,
+    "statistical_inference": false,
+    "tost": false
+  },
+  "engine": {
+    "modified_by_this_work": false,
+    "note": "التجارب تصف المحرك كما هو مشحون؛ لا يُعدّل أي ملف في axiom/",
+    "reference_branch": "dev",
+    "reference_commit": "7b9be0e09fd8263266f2c783456f4475af55d661",
+    "repository": "zopair/Axiom-Breaker"
+  },
+  "experiments": {
+    "E1": {
+      "arms": [
+        "engine_as_shipped"
+      ],
+      "budget": 250,
+      "dataset_seeds": [
+        1001,
+        1002,
+        1003,
+        1004,
+        1005,
+        1006,
+        1007,
+        1008,
+        1009,
+        1010,
+        1011,
+        1012,
+        1013,
+        1014,
+        1015,
+        1016,
+        1017,
+        1018,
+        1019,
+        1020
+      ],
+      "may_not_infer": [
+        "لا اكتشاف: الهدف في الفهرس 184 داخل ميزانية 250",
+        "لا ذكاء ولا قدرة ولا دقة",
+        "لا مقارنة بأي نظام آخر"
+      ],
+      "reported_quantities": [
+        "فهرس الحل لكل بذرة، أو الحجب عند السقف",
+        "حجم القاموس الكامل وموضع الهدف فيه",
+        "عدد التشغيلات التي حلّت وعدد المحجوبة",
+        "الزمن المنقضي الفعلي لكل تشغيل"
+      ],
+      "status": "descriptive",
+      "tau": 250,
+      "title_ar": "Radial Norm — وصف سلوك المحرك"
+    },
+    "E2": {
+      "arms": [
+        "memory",
+        "no_memory",
+        "distractor",
+        "positive_control"
+      ],
+      "budget": 250,
+      "dataset_seeds": [
+        2001,
+        2002,
+        2003,
+        2004,
+        2005,
+        2006,
+        2007,
+        2008,
+        2009,
+        2010,
+        2011,
+        2012,
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020
+      ],
+      "may_not_infer": [
+        "لا تحسّن في الذاكرة ولا أفضلية إحصائية",
+        "لا RMST استدلالي ولا فاصل ثقة ولا قيمة p",
+        "لا تكافؤ لذراع التشتيت",
+        "الأثر محسوب من الكود قبل التشغيل، لا مرصود إحصائيًا"
+      ],
+      "reported_quantities": [
+        "فهرس الحل أو الحجب لكل ذراع ولكل بذرة",
+        "حجم مجموعة التعبيرات التي يمكن لكل ذراع الوصول إليها داخل الميزانية",
+        "تكلفة الذاكرة على الأهداف غير المرتبطة بعدد التقييمات (رقم حسابي)",
+        "عتبة الميزانية التي يظهر عندها الفرق"
+      ],
+      "status": "descriptive",
+      "tau": 250,
+      "title_ar": "Cumulative Macro Reuse — وصف أثر الذاكرة في محرك حتمي"
+    },
+    "E3": {
+      "families": [
+        "rotate90",
+        "flip_h",
+        "transpose",
+        "invert",
+        "shift_down",
+        "rotate90_invert"
+      ],
+      "generator_seed": 505,
+      "grid_size": 3,
+      "may_not_infer": [
+        "لا دقة ولا نسبة نجاح",
+        "لا ادعاء تعلّم أو تعميم",
+        "لا شيء قبل وجود solver مستقل يُسجل مسبقًا"
+      ],
+      "reported_quantities": [
+        "تعريف العائلات وتقسيمها",
+        "عدد المهام وتفرّدها داخل كل عائلة",
+        "بصم مجموعة المهام كما وُلّدت"
+      ],
+      "split_unit": "rule_family",
+      "status": "task_set_only",
+      "tasks_per_split": {
+        "test": 10,
+        "train": 20,
+        "validation": 10
+      },
+      "title_ar": "Grid Logic Transformation — مجموعة مهام فقط"
+    }
+  },
+  "frozen_at": "2026-12-10T12:10:00+02:00",
+  "next_cycle_requires_owner_decision": false,
+  "schema": "ab.descriptive-protocol.v1",
+  "sha256": "a570bba48680f7a2e797adeeb159973579c8caddb7f785dababb6d525311ed93",
+  "status": "descriptive_only",
+  "title_ar": "بروتوكول وصفي للتجارب الثلاث — بلا استدلال إحصائي",
+  "withdrawn": [
+    {
+      "cycle": 2,
+      "item": "ميزانية 150 للتجربة 2",
+      "reason": "تفرض الحجب مقدمًا ولا تصنع اختبارًا عادلًا",
+      "withdrawn_in_cycle": 3
+    },
+    {
+      "cycle": 2,
+      "item": "TOST على أزمنة التشغيل المحجوبة",
+      "reason": "سقف الحجب حد أدنى لا قياس؛ الطريقة باطلة",
+      "withdrawn_in_cycle": 3
+    },
+    {
+      "cycle": 2,
+      "item": "شروط النجاح الإحصائية للتجربتين 1 و2",
+      "reason": "قرار المالك: التجربتان وصفيّتان، بلا RMST استدلالي ولا TOST ولا قيم p",
+      "withdrawn_in_cycle": 4
+    },
+    {
+      "cycle": 2,
+      "item": "مقياس دقة أو ادعاء تعلّم للتجربة 3",
+      "reason": "لا solver مستقلًا؛ مجموعة المهام تُنشر كمجموعة مهام فقط",
+      "withdrawn_in_cycle": 4
+    }
+  ]
+}
