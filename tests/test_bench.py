@@ -5,6 +5,7 @@ Run with:  python -m unittest discover -s tests -v
 import json
 import os
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -363,68 +364,149 @@ class ProtocolTests(unittest.TestCase):
 
 
 class ClaimsTests(unittest.TestCase):
-    """The gate must refuse what the experiments cannot support, and still work
-    when the evidence a claim needs actually exists."""
+    """The gate must refuse what the experiments cannot support, and must not be
+    unlockable by a forged context, a negated sentence or an obfuscated word."""
 
-    def test_accuracy_is_refused_without_an_independent_solver(self):
+    CFG = os.path.join(ROOT, "configs", "descriptive-protocol-v1.json")
+
+    def setUp(self):
+        self.ctx = claims.derive_context(self.CFG)
+        self.tmp = tempfile.mkdtemp()
+        with open(self.CFG, encoding="utf-8") as fh:
+            self.base_config = json.load(fh)
+
+    def _config_with(self, **changes):
+        cfg = json.loads(json.dumps(self.base_config))
+        for path, value in changes.items():
+            target = cfg
+            keys = path.split("__")
+            for key in keys[:-1]:
+                target = target.setdefault(key, {})
+            target[keys[-1]] = value
+        path = os.path.join(self.tmp, f"cfg-{len(os.listdir(self.tmp))}.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh)
+        return path
+
+    def test_forged_context_is_refused(self):
+        with self.assertRaises(ValueError):
+            claims.evaluate({"kind": "accuracy", "experiment": "E3", "text": "x"},
+                            {"independent_solver": True, "inferential_design": True})
+        with self.assertRaises(ValueError):
+            claims.check_document({"claims": []}, {"independent_solver": True})
+
+    def test_accuracy_refused_under_the_frozen_config(self):
         out = claims.evaluate({"kind": "accuracy", "experiment": "E3",
-                               "text": "task accuracy of 1.00"}, {})
+                               "text": "task accuracy of 1.00"}, self.ctx)
         self.assertFalse(out["allowed"])
-        self.assertTrue(any("no independent solver" in r for r in out["reasons"]))
+        self.assertTrue(any("independent solver" in r for r in out["reasons"]))
 
-    def test_accuracy_would_pass_if_a_solver_existed(self):
+    def test_accuracy_allowed_only_when_the_config_registers_a_solver(self):
+        cfg = self._config_with(solvers=["bench/solver.py"])
+        ctx = claims.derive_context(cfg)
         out = claims.evaluate({"kind": "accuracy", "experiment": "E3",
-                               "text": "task accuracy of 0.90"},
-                              {"independent_solver": True})
+                               "text": "task accuracy of 0.90"}, ctx)
         self.assertTrue(out["allowed"], out["reasons"])
 
-    def test_discovery_needs_a_target_outside_the_grammar(self):
-        blocked = claims.evaluate({"kind": "discovery", "experiment": "E1",
-                                   "text": "the engine discovered the law"},
-                                  {"independent_solver": True,
-                                   "target_absent_from_grammar": False})
-        self.assertFalse(blocked["allowed"])
-        allowed = claims.evaluate({"kind": "discovery", "experiment": "E1",
-                                   "text": "the engine reached a target outside the grammar"},
-                                  {"independent_solver": True,
-                                   "target_absent_from_grammar": True})
-        self.assertTrue(allowed["allowed"], allowed["reasons"])
-
-    def test_memory_improvement_is_refused(self):
-        out = claims.evaluate({"kind": "memory_improvement", "experiment": "E2",
-                               "text": "memory cut the search time"}, {})
+    def test_discovery_needs_both_a_solver_and_a_target_outside_the_grammar(self):
+        half = claims.derive_context(self._config_with(solvers=["s.py"]))
+        out = claims.evaluate({"kind": "discovery", "experiment": "E1",
+                               "text": "target reached"}, half)
         self.assertFalse(out["allowed"])
+        full = claims.derive_context(
+            self._config_with(solvers=["s.py"], audits__target_absent_from_grammar=True))
+        out = claims.evaluate({"kind": "discovery", "experiment": "E1",
+                               "text": "target reached"}, full)
+        self.assertTrue(out["allowed"], out["reasons"])
 
-    def test_equivalence_and_superiority_are_refused(self):
-        for kind in ("equivalence", "superiority", "learning", "generalization"):
-            out = claims.evaluate({"kind": kind, "experiment": "E2", "text": "x"}, {})
-            self.assertFalse(out["allowed"], kind)
+    def test_memory_improvement_needs_an_inferential_design(self):
+        with_solver = claims.derive_context(self._config_with(solvers=["s.py"]))
+        self.assertFalse(claims.evaluate(
+            {"kind": "memory_improvement", "experiment": "E2", "text": "faster"}, with_solver)["allowed"])
+        designed = claims.derive_context(
+            self._config_with(solvers=["s.py"], claim_policy__statistical_inference=True))
+        self.assertTrue(claims.evaluate(
+            {"kind": "memory_improvement", "experiment": "E2", "text": "faster"}, designed)["allowed"])
 
-    def test_descriptive_claim_needs_its_evidence(self):
-        ok = claims.evaluate({"kind": "descriptive", "experiment": "E2",
-                              "text": "solve index 0 with memory, censored at 250 without",
-                              "evidence": "reports/descriptive-protocol-ar.md"}, {})
-        self.assertTrue(ok["allowed"], ok["reasons"])
-        missing = claims.evaluate({"kind": "descriptive", "experiment": "E2",
-                                   "text": "solve index 0"}, {})
-        self.assertFalse(missing["allowed"])
+    def test_equivalence_needs_verified_interval_coverage(self):
+        self.assertFalse(claims.evaluate(
+            {"kind": "equivalence", "experiment": "E2", "text": "x"}, self.ctx)["allowed"])
+        covered = claims.derive_context(
+            self._config_with(claim_policy__verified_interval_coverage=True))
+        self.assertTrue(claims.evaluate(
+            {"kind": "equivalence", "experiment": "E2", "text": "x"}, covered)["allowed"])
 
-    def test_unknown_kind_is_refused(self):
-        out = claims.evaluate({"kind": "victory", "experiment": "E1", "text": "x"}, {})
-        self.assertFalse(out["allowed"])
+    def test_negated_prose_is_allowed(self):
+        for text in ("No accuracy claim is made here.",
+                     "The run makes no claim of improvement.",
+                     "لا دقة ولا تحسّن ولا اكتشاف في هذا التقرير.",
+                     "هذا التقرير بلا ادعاء تفوّق."):
+            self.assertTrue(claims.scan_text(text)["allowed"], text)
 
-    def test_prose_scan_catches_claim_language(self):
-        for text in ("the engine proves a 1.0 accuracy", "دقة 100% على المهام",
-                     "memory is better than no memory", "p < 0.05"):
+    def test_double_negation_is_blocked(self):
+        for text in ("It is not true that no accuracy was measured.",
+                     "ليس صحيحًا أن لا دقة هنا."):
             self.assertFalse(claims.scan_text(text)["allowed"], text)
-        self.assertTrue(claims.scan_text("solve index per seed, censored at 250")["allowed"])
+
+    def test_obfuscated_claim_words_are_blocked(self):
+        for text in ("acc\u200burac\u200by is 1.0",
+                     "a c c u r a c y of 1.0",
+                     "\u0430ccuracy of 1.0",  # Cyrillic a
+                     "accu.racy of 1.0"):
+            self.assertFalse(claims.scan_text(text)["allowed"], text)
+
+    def test_claim_language_is_blocked_even_when_negation_is_absent(self):
+        for text in ("the engine proves the law", "superior to the baseline",
+                     "دقة 100% على المهام", "p < 0.05"):
+            self.assertFalse(claims.scan_text(text)["allowed"], text)
+
+    def test_numbers_must_trace_to_recorded_evidence(self):
+        evidence = os.path.join(self.tmp, "evidence.json")
+        with open(evidence, "w", encoding="utf-8") as fh:
+            json.dump({"solve_index": 185, "solved": 20}, fh)
+        ctx = claims.derive_context(self.CFG, [evidence])
+        good = claims.evaluate({"kind": "descriptive", "experiment": "E1",
+                                "text": "solve index per seed", "evidence": evidence,
+                                "numbers": {"solve_index": 185}}, ctx)
+        self.assertTrue(good["allowed"], good["reasons"])
+        bad = claims.evaluate({"kind": "descriptive", "experiment": "E1",
+                               "text": "solve index per seed", "evidence": evidence,
+                               "numbers": {"solve_index": 3}}, ctx)
+        self.assertFalse(bad["allowed"])
+        self.assertTrue(any("not traceable" in r for r in bad["reasons"]))
+
+    def test_descriptive_claim_needs_its_evidence_field(self):
+        ok = claims.evaluate({"kind": "descriptive", "experiment": "E2",
+                              "text": "solve index 2 with memory, censored at 250 without",
+                              "evidence": "artifacts/raw/descriptive-runs-v1.json"}, self.ctx)
+        self.assertTrue(ok["allowed"], ok["reasons"])
+        self.assertFalse(claims.evaluate({"kind": "descriptive", "experiment": "E2",
+                                          "text": "solve index 2"}, self.ctx)["allowed"])
+
+    def test_unknown_and_malformed_kinds_are_refused(self):
+        self.assertFalse(claims.evaluate({"kind": "victory", "experiment": "E1",
+                                          "text": "x"}, self.ctx)["allowed"])
+        self.assertFalse(claims.evaluate({"kind": ["accuracy"], "experiment": "E1",
+                                          "text": "x"}, self.ctx)["allowed"])
+        self.assertFalse(claims.evaluate("not an object", self.ctx)["allowed"])
+
+    def test_verdict_is_bound_to_the_document_it_judged(self):
+        document = {"claims": [{"kind": "descriptive", "experiment": "E1",
+                                "text": "solve index per seed", "evidence": "x"}],
+                    "prose": "descriptive run log"}
+        verdict = claims.gate_document(document, self.ctx)
+        self.assertTrue(verdict["ok"])
+        self.assertTrue(claims.verify_verdict(verdict, document, self.ctx))
+        tampered = json.loads(json.dumps(document))
+        tampered["prose"] = "the engine proves an accuracy of 1.0"
+        self.assertFalse(claims.verify_verdict(verdict, tampered, self.ctx))
 
     def test_document_check_aggregates(self):
-        doc = {"claims": [{"kind": "accuracy", "experiment": "E3", "text": "accuracy 1.0"},
-                          {"kind": "descriptive", "experiment": "E1", "text": "index 184",
-                           "evidence": "configs/descriptive-protocol-v1.json"}],
-               "prose": "descriptive run log"}
-        out = claims.check_document(doc, {})
+        document = {"claims": [{"kind": "accuracy", "experiment": "E3", "text": "accuracy 1.0"},
+                               {"kind": "descriptive", "experiment": "E1",
+                                "text": "index 184", "evidence": "config.json"}],
+                    "prose": "descriptive run log"}
+        out = claims.check_document(document, self.ctx)
         self.assertFalse(out["ok"])
         self.assertEqual(len(out["blocked_claims"]), 1)
 
