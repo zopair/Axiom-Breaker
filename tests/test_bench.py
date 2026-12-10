@@ -132,7 +132,7 @@ class VerifierTests(unittest.TestCase):
         honest = verify.recompute_experiment(arms, 250, 0.2, n_boot=200)
         self.assertTrue(verify.verify_experiment(arms, honest, 250, 0.2, n_boot=200)["ok"])
         tampered = json.loads(json.dumps(honest))
-        tampered["rmst_ratio"]["ratio"] = tampered["rmst_ratio"]["ratio"] * 1.5
+        tampered["rmst_ratio"] = tampered["rmst_ratio"] * 1.5
         result = verify.verify_experiment(arms, tampered, 250, 0.2, n_boot=200)
         self.assertFalse(result["ok"])
         self.assertTrue(result["metric_mismatches"])
@@ -198,6 +198,111 @@ class LeakAuditTests(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertIn("L1", out["failed"])
         self.assertIn("L5", out["failed"])
+
+
+def _rec(arm, seed, at, solved=True, budget=250):
+    return {
+        "schema": verify.SCHEMA, "experiment": "E2", "arm": arm, "dataset_seed": seed,
+        "budget": budget, "tau": budget, "tolerance": 1e-9,
+        "solved": solved, "solved_at": at if solved else None,
+        "evaluations_used": at if solved else budget,
+        "predictions": [{"point_id": "p1", "expected": 5.0,
+                         "predicted": 5.0 if solved else None}],
+    }
+
+
+class DirectionAndCensoringTests(unittest.TestCase):
+    """The direction convention and the censoring behaviour, on synthetic data."""
+
+    def test_rmst_matches_a_naive_integration_of_the_km_curve(self):
+        records = [(1.0, True), (2.0, False), (3.0, True), (6.0, True), (8.0, False)]
+        tau = 7.0
+        km = stats.kaplan_meier(records)
+        # independent check: step through [0, tau] on a fine grid and sum S(t)*dt
+        steps = 7000
+        dt = tau / steps
+        area = 0.0
+        for i in range(steps):
+            t = (i + 0.5) * dt
+            surv = 1.0
+            for pt in km["curve"]:
+                if pt["time"] <= t:
+                    surv = pt["survival"]
+            area += surv * dt
+        self.assertAlmostEqual(stats.rmst(records, tau)["rmst"], area, places=4)
+
+    def test_fully_censored_arm_reaches_the_cap(self):
+        arm = [_rec("no_memory", s, None, False) for s in (1, 2, 3)]
+        out = verify.recompute_experiment({"no_memory": arm}, 250, 0.2, n_boot=50)
+        self.assertAlmostEqual(out["arms"]["no_memory"]["rmst"], 250.0, places=9)
+        self.assertEqual(out["arms"]["no_memory"]["events"], 0)
+
+    def test_partial_censoring_is_between_the_extremes(self):
+        solved = [(10.0, True)] * 4
+        censored = [(250.0, False)] * 4
+        mixed = solved[:2] + censored[:2]
+        r_solved = stats.rmst(solved, 250)["rmst"]
+        r_mixed = stats.rmst(mixed, 250)["rmst"]
+        r_censored = stats.rmst(censored, 250)["rmst"]
+        self.assertLess(r_solved, r_mixed)
+        self.assertLess(r_mixed, r_censored)
+
+    def test_direction_memory_faster_gives_ratio_above_one(self):
+        arms = {"memory": [_rec("memory", s, 5 + s) for s in (1, 2, 3, 4, 5)],
+                "no_memory": [_rec("no_memory", s, None, False) for s in (1, 2, 3, 4, 5)]}
+        out = verify.recompute_experiment(arms, 250, 0.2, n_boot=300)
+        self.assertGreater(out["rmst_ratio"], 1.0)
+        self.assertGreater(out["rmst_difference"], 0.0)
+        self.assertTrue(out["success"]["all_three_required"])
+
+    def test_reversed_direction_fails_every_success_condition(self):
+        # memory is slower here: it solves late, the baseline solves early
+        arms = {"memory": [_rec("memory", s, 200 + s) for s in (1, 2, 3, 4, 5)],
+                "no_memory": [_rec("no_memory", s, 10 + s) for s in (1, 2, 3, 4, 5)]}
+        out = verify.recompute_experiment(arms, 250, 0.2, n_boot=300)
+        self.assertLess(out["rmst_ratio"], 1.0)
+        self.assertLess(out["rmst_difference"], 0.0)
+        self.assertFalse(out["success"]["ratio_at_least_min"])
+        self.assertFalse(out["success"]["ratio_ci_lower_above_1"])
+        self.assertFalse(out["success"]["difference_positive_ci_above_zero"])
+        self.assertFalse(out["success"]["all_three_required"])
+
+    def test_ratio_and_difference_always_agree_in_sign(self):
+        for memory_at in (5, 50, 200):
+            arms = {"memory": [_rec("memory", s, memory_at) for s in (1, 2, 3)],
+                    "no_memory": [_rec("no_memory", s, 100) for s in (1, 2, 3)]}
+            out = verify.recompute_experiment(arms, 250, 0.2, n_boot=100)
+            self.assertEqual(out["rmst_ratio"] > 1.0, out["rmst_difference"] > 0.0)
+
+    def test_distractor_equivalence(self):
+        base = [_rec("no_memory", s, 120 + s) for s in (1, 2, 3, 4, 5, 6)]
+        same = [_rec("distractor", s, 120 + s) for s in (1, 2, 3, 4, 5, 6)]
+        better = [_rec("distractor", s, 5 + s) for s in (1, 2, 3, 4, 5, 6)]
+        equal = verify.recompute_experiment(
+            {"no_memory": base, "distractor": same}, 250, 0.2, n_boot=300)
+        self.assertAlmostEqual(equal["distractor_ratio"], 1.0, places=6)
+        self.assertTrue(equal["distractor_equivalence"]["equivalent"])
+        unequal = verify.recompute_experiment(
+            {"no_memory": base, "distractor": better}, 250, 0.2, n_boot=300)
+        self.assertFalse(unequal["distractor_equivalence"]["equivalent"])
+
+    def test_equivalence_rule_bounds(self):
+        self.assertTrue(stats.equivalence_from_interval([0.95, 1.05], 0.2)["equivalent"])
+        self.assertFalse(stats.equivalence_from_interval([0.70, 1.40], 0.2)["equivalent"])
+        self.assertFalse(stats.equivalence_from_interval([0.80, 1.05], 0.2)["equivalent"])
+
+    def test_censored_time_tost_is_refused(self):
+        with self.assertRaises(RuntimeError):
+            verify.tost_on_censored_times([0.1, 0.2], 0.2)
+
+    def test_verifier_imports_no_search_code_at_runtime(self):
+        import subprocess
+        code = ("import sys; import bench.verify; "
+                "bad=[m for m in sys.modules if m=='axiom' or m.startswith('axiom.')]; "
+                "sys.exit(1 if bad else 0)")
+        proc = subprocess.run([sys.executable, "-c", code], cwd=ROOT,
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 class ProtocolTests(unittest.TestCase):
