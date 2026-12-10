@@ -9,21 +9,21 @@ class HybridEvolver:
  def __init__(self,seed=7,max_depth=5,max_nodes=64,time_budget=1.0,evaluation_budget=1000):
   self.rng=random.Random(seed); self.max_depth=max_depth; self.max_nodes=max_nodes; self.time_budget=time_budget; self.evaluation_budget=evaluation_budget
  def candidates(self,macros=()):
-  # Build expressions from a generic grammar; no benchmark target expression is embedded here.
+  # Reuse trusted macros first so a tight search budget cannot starve memory retrieval.
+  seeds=[]
+  for macro in macros:
+   if isinstance(macro,dict) and "ast" in macro:
+    seeds.extend((macro["ast"],node("+",macro["ast"],1.0)))
   atoms=["x1","x2",1.0,2.0]; unary=("sq","sqrt","sin","cos","inv"); binary=("+","-","*","/")
   terms=list(atoms)
   for op in unary:
    for atom in atoms[:2]: terms.append(node(op,atom))
-  seeds=[]
+  # Generic grammar expansion; no benchmark target is encoded as a special case.
   for op in binary:
    for left in terms:
     for right in terms:
      base=node(op,left,right); seeds.append(base)
-     for wrap in ("sqrt","sq"):
-      seeds.append(node(wrap,base))
-  for macro in macros:
-   if isinstance(macro,dict) and "ast" in macro:
-    seeds.append(macro["ast"]); seeds.append(node("+",macro["ast"],1.0))
+     seeds.extend((node("sqrt",base),node("sq",base)))
   seen=set(); deadline=time.monotonic()+self.time_budget; count=0
   for expr in seeds:
    if count>=self.evaluation_budget or time.monotonic()>=deadline: break
