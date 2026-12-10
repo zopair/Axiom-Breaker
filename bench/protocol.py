@@ -164,13 +164,21 @@ def _make_grid(seed, size):
 
 
 def grid_families(seed=505, families=None, tasks_per_split=(20, 10, 10), size=3):
-    """Deterministic grid tasks split by rule, never by task.
+    """Deterministic grid tasks, split inside each rule family.
 
     Returns one entry per rule family with disjoint train/validation/test task
-    lists; the split is by rule family so a rule seen in training never appears
-    in the test split (C-8). Task grids are unique within a family.
+    lists. The split is applied inside each family: the first tasks_per_split[0]
+    unique tasks go to train, the next tasks_per_split[1] to validation and the
+    rest to test. Every rule family therefore appears in all three splits and no
+    rule is held out; a rule-level split would be `grid_splits_by_rule`, which
+    the runner does not call. Task grids are unique within a family.
     """
     names = families or sorted(FAMILIES)
+    # The label below is kept verbatim from the first frozen run so the generated
+    # structure stays byte-identical and its hash comparable across cycles. The
+    # label is wrong: the split is inside each family, not by rule. The truthful
+    # method is recorded in configs/descriptive-generation-v1.json under
+    # E3.split.actual_method and in the artifact's top-level `generation` block.
     out = {"seed": seed, "size": size, "families": {}, "split_unit": "rule_family"}
     counter = seed
     for name in names:
