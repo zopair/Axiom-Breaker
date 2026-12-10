@@ -1,8 +1,11 @@
 """Descriptive runner for the frozen protocol.
 
 Runs the three experiments exactly as `configs/descriptive-protocol-v1.json`
-fixes them, and writes raw records. It produces no statistic beyond counts,
-indices and elapsed time: no arm comparison, no interval, no test.
+fixed them, generating the data as `configs/descriptive-generation-v1.json`
+records it, and writes raw records. Both files are hash-checked before the run
+starts and the run is refused if either hash or the two documents disagree. It
+produces no statistic beyond counts, indices and elapsed time: no arm
+comparison, no interval, no test.
 
 The engine is imported read-only (``axiom.evolver``, ``axiom.ast_engine``,
 ``axiom.benchmarks.samples``); no file under ``axiom/`` is modified.
@@ -134,9 +137,18 @@ def radial_plus_one(env):
     return radial(env) + 1.0
 
 
-def run_experiment_1(config, log):
+def _sampling(gen, experiment):
+    """Sample sizes and the holdout seed offset, taken from the generation config."""
+    block = gen[experiment]
+    sizes = block["sample_sizes"]
+    offset = block["seed_derivation"]["offset"]
+    return int(sizes["train"]), int(sizes["holdout"]), int(offset)
+
+
+def run_experiment_1(config, log, gen):
     seeds = config["experiments"]["E1"]["dataset_seeds"]
     budget = config["experiments"]["E1"]["budget"]
+    n_train, n_holdout, offset = _sampling(gen, "E1")
     target_ast = node("sqrt", node("+", node("sq", "x1"), node("sq", "x2")))
     grammar = []
     for ast in HybridEvolver(seed=19, time_budget=TIME_BUDGET,
@@ -148,11 +160,11 @@ def run_experiment_1(config, log):
                 "grammar_sha256": digest(grammar)})
     runs = []
     for seed in seeds:
-        train_raw = samples(seed, 80)
-        holdout_raw = samples(seed + 10000, 120)
+        train_raw = samples(seed, n_train)
+        holdout_raw = samples(seed + offset, n_holdout)
         record = run_one(radial, [], budget, train_raw, holdout_raw, seed)
         record["train_seed"] = seed
-        record["holdout_seed"] = seed + 10000
+        record["holdout_seed"] = seed + offset
         runs.append(record)
         log.append({"step": "E1.run", "dataset_seed": seed, "solved": record["solved"],
                     "solve_index": record["solve_index"],
@@ -169,9 +181,10 @@ def run_experiment_1(config, log):
     }
 
 
-def run_experiment_2(config, macro_selection, log):
+def run_experiment_2(config, macro_selection, log, gen):
     seeds = config["experiments"]["E2"]["dataset_seeds"]
     budget = config["experiments"]["E2"]["budget"]
+    n_train, n_holdout, offset = _sampling(gen, "E2")
     macro = macro_selection["selected"]
     distractor = _substitute_last_variable(macro) if macro else None
     target_ast = node("+", macro, 1.0) if macro else None
@@ -187,10 +200,10 @@ def run_experiment_2(config, macro_selection, log):
     runs = []
     for arm, macros in arms.items():
         for seed in seeds:
-            train_raw = samples(seed, 60)
-            holdout_raw = samples(seed + 10000, 100)
+            train_raw = samples(seed, n_train)
+            holdout_raw = samples(seed + offset, n_holdout)
             record = run_one(radial_plus_one, macros, budget, train_raw, holdout_raw, seed)
-            record.update({"arm": arm, "train_seed": seed, "holdout_seed": seed + 10000,
+            record.update({"arm": arm, "train_seed": seed, "holdout_seed": seed + offset,
                            "macros": [m["ast"] for m in macros]})
             runs.append(record)
             log.append({"step": "E2.run", "arm": arm, "dataset_seed": seed,
@@ -246,9 +259,41 @@ def _structural(block):
     return copy
 
 
+def check_generation(gen, config):
+    """The generation config must agree with the frozen protocol wherever they overlap.
+
+    This is a consistency check between two documents, not a design change: the
+    frozen protocol keeps the seeds, budgets, families and split sizes; the
+    generation config adds how the data is produced. Any disagreement refuses
+    the run instead of silently picking one of the two.
+    """
+    problems = []
+    for experiment in ("E1", "E2"):
+        protocol_block = config["experiments"][experiment]
+        if gen[experiment]["dataset_seeds"] != protocol_block["dataset_seeds"]:
+            problems.append(f"{experiment} dataset seeds disagree")
+        if gen[experiment]["budget_evaluations"] != protocol_block["budget"]:
+            problems.append(f"{experiment} budget disagrees")
+    e3_gen = gen["E3"]
+    e3_protocol = config["experiments"]["E3"]
+    if e3_gen["family_order"] != e3_protocol["families"]:
+        problems.append("E3 family order disagrees")
+    if e3_gen["grid_generator"]["size"] != e3_protocol["grid_size"]:
+        problems.append("E3 grid size disagrees")
+    if e3_gen["grid_generator"]["counter_start"] != e3_protocol["generator_seed"]:
+        problems.append("E3 generator seed disagrees")
+    expected = {split: e3_protocol["tasks_per_split"][split]
+                for split in ("train", "validation", "test")}
+    if e3_gen["split"]["per_family"] != expected:
+        problems.append("E3 split sizes disagree")
+    return problems
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run the frozen descriptive protocol.")
     parser.add_argument("--config", default="configs/descriptive-protocol-v1.json")
+    parser.add_argument("--generation-config",
+                        default="configs/descriptive-generation-v1.json")
     parser.add_argument("--out", default="artifacts/raw/descriptive-runs-v1.json")
     args = parser.parse_args(argv)
 
@@ -258,13 +303,22 @@ def main(argv=None):
     if not protocol.verify_freeze({"config": config_body, "sha256": config["sha256"]}):
         raise SystemExit("refusing to run: the frozen protocol hash does not reproduce")
 
+    with open(args.generation_config, encoding="utf-8") as fh:
+        gen = json.load(fh)
+    gen_body = {k: v for k, v in gen.items() if k != "sha256"}
+    if not protocol.verify_freeze({"config": gen_body, "sha256": gen["sha256"]}):
+        raise SystemExit("refusing to run: the generation config hash does not reproduce")
+    disagreements = check_generation(gen, config)
+    if disagreements:
+        raise SystemExit("refusing to run: " + "; ".join(disagreements))
+
     log = []
     started = datetime.now(timezone.utc).isoformat()
-    e1 = run_experiment_1(config, log)
+    e1 = run_experiment_1(config, log, gen)
     macro_selection = protocol.select_macro(
         [{"solved": r["solved"], "ast": r["ast"], "ast_nodes": r["ast_nodes"],
           "dataset_seed": r["dataset_seed"]} for r in e1["runs"]])
-    e2 = run_experiment_2(config, macro_selection, log)
+    e2 = run_experiment_2(config, macro_selection, log, gen)
     e3 = run_experiment_3(config, log)
     finished = datetime.now(timezone.utc).isoformat()
 
@@ -298,6 +352,15 @@ def main(argv=None):
         "schema": "ab.descriptive-runs.v1",
         "audits": audits,
         "protocol": {"path": args.config, "sha256": config["sha256"]},
+        "generation": {
+            "path": args.generation_config,
+            "sha256": gen["sha256"],
+            "split_actual": gen["E3"]["split"]["actual_method"],
+            "frozen_split_label": config["experiments"]["E3"]["split_unit"],
+            "note": ("the frozen protocol labels the E3 split 'rule_family'; the generator splits "
+                     "inside each family, so the label is recorded here as the frozen field verbatim "
+                     "and the actual method is recorded beside it"),
+        },
         "engine": {"repository": "zopair/Axiom-Breaker", "reference_commit":
                    config["engine"]["reference_commit"],
                    "python": platform.python_version(),
