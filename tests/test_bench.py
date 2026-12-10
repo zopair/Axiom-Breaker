@@ -1,0 +1,261 @@
+"""Tests for the new bench package. Standard library only.
+
+Run with:  python -m unittest discover -s tests -v
+"""
+import json
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from bench import leak_audit, protocol, stats, verify  # noqa: E402
+
+BENCH_DIR = os.path.join(ROOT, "bench")
+
+
+class StatsTests(unittest.TestCase):
+    def test_student_t(self):
+        self.assertAlmostEqual(stats.student_t_cdf(1.8125, 10), 0.95, places=4)
+        self.assertAlmostEqual(stats.student_t_ppf(0.95, 10), 1.8125, places=4)
+        self.assertAlmostEqual(stats.student_t_ppf(0.975, 30), 2.0423, places=4)
+
+    def test_noncentral_t_matches_reference(self):
+        # Reference values computed independently with SciPy's nct.cdf.
+        self.assertAlmostEqual(stats.noncentral_t_cdf(-1.0, 10, 2.0), 0.0018, places=4)
+        self.assertAlmostEqual(stats.noncentral_t_cdf(2.0, 20, 1.0), 0.8239, places=3)
+
+    def test_tost_power_and_sample_size(self):
+        self.assertAlmostEqual(stats.tost_power(70, 0.5, 0.2), 0.9048, places=4)
+        self.assertLess(stats.tost_power(69, 0.5, 0.2), 0.90)
+        self.assertEqual(stats.tost_sample_size(0.5, 0.2), 70)
+        self.assertEqual(stats.tost_sample_size(0.3, 0.2), 26)
+        self.assertEqual(stats.tost_sample_size(0.2, 0.2), 13)
+
+    def test_kaplan_meier_and_rmst_hand_example(self):
+        records = [(1.0, True), (2.0, True), (3.0, False)]
+        km = stats.kaplan_meier(records)
+        self.assertEqual(km["events"], 2)
+        self.assertEqual(km["censored"], 1)
+        self.assertAlmostEqual(km["curve"][0]["survival"], 2.0 / 3.0)
+        self.assertAlmostEqual(km["curve"][1]["survival"], 1.0 / 3.0)
+        # area: 1*1 + 1*(2/3) + 1*(1/3)
+        self.assertAlmostEqual(stats.rmst(records, 3.0)["rmst"], 2.0, places=9)
+
+    def test_censored_run_contributes_only_its_time(self):
+        records = [(5.0, False), (5.0, False)]
+        out = stats.rmst(records, 5.0)
+        self.assertAlmostEqual(out["rmst"], 5.0, places=9)
+        self.assertEqual(out["events"], 0)
+        self.assertEqual(out["censored"], 2)
+
+    def test_rmst_ratio_bootstrap_is_deterministic(self):
+        a = [(1.0, True), (2.0, True), (2.0, False)]
+        b = [(3.0, True), (4.0, True), (4.0, False)]
+        first = stats.rmst_ratio(a, b, 4.0, n_boot=200, seed=7)
+        second = stats.rmst_ratio(a, b, 4.0, n_boot=200, seed=7)
+        self.assertEqual(first["ci95"], second["ci95"])
+        self.assertLess(first["ratio"], 1.0)
+
+    def test_tost_paired(self):
+        equivalent = stats.tost_paired([0.01, -0.02, 0.0, 0.03, -0.01], 0.2)
+        self.assertTrue(equivalent["equivalent"])
+        different = stats.tost_paired([0.5, 0.52, 0.48, 0.51, 0.49], 0.2)
+        self.assertFalse(different["equivalent"])
+
+    def test_tost_from_se(self):
+        near = stats.tost_from_se(0.02, 0.05, 40, 0.2)
+        self.assertTrue(near["equivalent"])
+        far = stats.tost_from_se(0.35, 0.05, 40, 0.2)
+        self.assertFalse(far["equivalent"])
+        self.assertEqual(far["df"], 39)
+
+    def test_one_sided_power(self):
+        # a one-sided test needs far fewer pairs than the TOST equivalence test
+        self.assertGreater(stats.one_sided_power(10, 0.693, 0.5), 0.90)
+        self.assertLess(stats.one_sided_power(4, 0.693, 0.5), 0.90)
+
+    def test_mcnemar_exact(self):
+        self.assertAlmostEqual(stats.mcnemar_exact(0, 10)["p"], 2.0 / 1024.0, places=12)
+        self.assertAlmostEqual(stats.mcnemar_exact(5, 5)["p"], 1.0, places=12)
+
+
+def _run(arm, seed, solved, solved_at, budget=250, predicted=5.0, expected=5.0):
+    return {
+        "schema": verify.SCHEMA, "experiment": "E2", "arm": arm,
+        "dataset_seed": seed, "budget": budget, "tau": budget, "tolerance": 1e-9,
+        "solved": solved, "solved_at": solved_at if solved else None,
+        "evaluations_used": solved_at if solved else budget,
+        "predictions": [{"point_id": "p1", "expected": expected, "predicted": predicted}],
+    }
+
+
+class VerifierTests(unittest.TestCase):
+    def test_clean_run_passes(self):
+        self.assertEqual(verify.check_run(_run("memory", 1, True, 100))["mismatches"], [])
+
+    def test_false_claim_of_success_is_caught(self):
+        rec = _run("memory", 1, True, 100, predicted=9.0)
+        bad = verify.check_run(rec)["mismatches"]
+        self.assertEqual(bad[0]["field"], "solved")
+        self.assertFalse(bad[0]["recomputed"])
+
+    def test_claim_of_censoring_when_solved_is_caught(self):
+        rec = _run("memory", 1, False, None)
+        self.assertTrue(verify.check_run(rec)["mismatches"])
+
+    def test_censored_run_without_a_prediction_uses_the_cap(self):
+        rec = _run("no_memory", 3, False, None, predicted=None)
+        self.assertEqual(verify.check_run(rec)["mismatches"], [])
+        self.assertEqual(verify.run_times([rec]), [(250.0, False)])
+
+    def test_inconsistent_record_is_refused_by_the_analysis(self):
+        rec = _run("memory", 1, True, None)
+        with self.assertRaises(ValueError):
+            verify.run_times([rec])
+
+    def test_budget_overrun_and_loose_tolerance_are_caught(self):
+        rec = _run("memory", 1, True, 100)
+        rec["evaluations_used"] = 400
+        rec["tolerance"] = 1e-6
+        fields = {m["field"] for m in verify.check_run(rec)["mismatches"]}
+        self.assertEqual(fields, {"evaluations_used", "tolerance"})
+
+    def test_metric_tampering_is_caught(self):
+        arms = {
+            "memory": [_run("memory", s, True, 90 + 10 * s) for s in (1, 2, 3, 4)],
+            "no_memory": [_run("no_memory", s, False, None, predicted=None) for s in (1, 2, 3, 4)],
+        }
+        honest = verify.recompute_experiment(arms, 250, 0.2, n_boot=200)
+        self.assertTrue(verify.verify_experiment(arms, honest, 250, 0.2, n_boot=200)["ok"])
+        tampered = json.loads(json.dumps(honest))
+        tampered["rmst_ratio"]["ratio"] = tampered["rmst_ratio"]["ratio"] * 1.5
+        result = verify.verify_experiment(arms, tampered, 250, 0.2, n_boot=200)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["metric_mismatches"])
+
+    def test_arms_must_be_paired_on_seed(self):
+        arms = {"memory": [_run("memory", 1, True, 10)],
+                "no_memory": [_run("no_memory", 2, True, 10)]}
+        with self.assertRaises(ValueError):
+            verify.recompute_experiment(arms, 250, 0.2, n_boot=50)
+
+
+class LeakAuditTests(unittest.TestCase):
+    def test_target_inside_budget_fails(self):
+        grammar = [{"op": "sq", "args": ["x1"]}] * 184 + [{"op": "target", "args": []}]
+        out = leak_audit.target_reachable_within_budget(grammar, {"op": "target", "args": []}, 250)
+        self.assertFalse(out["passed"])
+        self.assertEqual(out["evidence"]["target_index"], 184)
+
+    def test_target_outside_budget_passes(self):
+        grammar = [{"op": "sq", "args": ["x1"]}] * 300 + [{"op": "target", "args": []}]
+        out = leak_audit.target_reachable_within_budget(grammar, {"op": "target", "args": []}, 250)
+        self.assertTrue(out["passed"])
+
+    def test_macro_gap(self):
+        target = {"op": "add1", "args": []}
+        # the gap exists (passes) when the target is absent from the grammar
+        self.assertTrue(leak_audit.macro_gap_present([{"op": "sq", "args": ["x1"]}], target)["passed"])
+        # and is closed (fails) when the target is already reachable without memory
+        self.assertFalse(leak_audit.macro_gap_present([target], target)["passed"])
+
+    def test_verifier_sources_never_import_the_search_code(self):
+        paths = [os.path.join(BENCH_DIR, name) for name in
+                 ("stats.py", "verify.py", "leak_audit.py", "protocol.py")]
+        out = leak_audit.verifier_independence(paths)
+        self.assertTrue(out["passed"], out["evidence"])
+
+    def test_split_disjoint(self):
+        self.assertTrue(leak_audit.split_disjoint({"train": [{"x": 1}], "test": [{"x": 2}]})["passed"])
+        self.assertFalse(leak_audit.split_disjoint({"train": [{"x": 1}], "test": [{"x": 1}]})["passed"])
+
+    def test_tolerance_uniform(self):
+        self.assertTrue(leak_audit.tolerance_uniform([1e-9, 1e-9])["passed"])
+        self.assertFalse(leak_audit.tolerance_uniform([1e-9, 1e-6])["passed"])
+
+    def test_determinism_and_budget(self):
+        same = [{"param_seed": 1, "output": {"ast": "a"}, "evaluations_used": 10, "budget": 250},
+                {"param_seed": 1, "output": {"ast": "a"}, "evaluations_used": 10, "budget": 250}]
+        self.assertTrue(leak_audit.determinism(same)["passed"])
+        differs = [same[0], {"param_seed": 1, "output": {"ast": "b"},
+                             "evaluations_used": 10, "budget": 250}]
+        self.assertFalse(leak_audit.determinism(differs)["passed"])
+        self.assertFalse(leak_audit.budget_respected(
+            [{"dataset_seed": 1, "evaluations_used": 300, "budget": 250}])["passed"])
+
+    def test_positive_control_excluded(self):
+        self.assertTrue(leak_audit.positive_control_excluded(["memory", "no_memory"])["passed"])
+        self.assertFalse(leak_audit.positive_control_excluded(["memory", "positive_control"])["passed"])
+
+    def test_audit_all_reports_failed_ids(self):
+        payload = {"grammar": [{"op": "target", "args": []}], "target_ast": {"op": "target", "args": []},
+                   "budget": 250, "tolerances": [1e-9, 1e-6]}
+        out = leak_audit.audit_all(payload)
+        self.assertFalse(out["ok"])
+        self.assertIn("L1", out["failed"])
+        self.assertIn("L5", out["failed"])
+
+
+class ProtocolTests(unittest.TestCase):
+    CONFIG = {"experiment": "E2", "seeds": [11, 12, 13], "budget": 250,
+              "arms": ["memory", "no_memory"], "success_criteria": {"min_rmst_ratio": 2.0},
+              "tolerance": 1e-9, "tau": 250}
+
+    def test_freeze_is_stable_and_sensitive(self):
+        a = protocol.freeze(self.CONFIG)
+        b = protocol.freeze(dict(self.CONFIG))
+        self.assertEqual(a["sha256"], b["sha256"])
+        self.assertTrue(protocol.verify_freeze(a))
+        changed = dict(self.CONFIG, budget=251)
+        self.assertNotEqual(a["sha256"], protocol.freeze(changed)["sha256"])
+
+    def test_validate_config(self):
+        self.assertEqual(protocol.validate_config(self.CONFIG), [])
+        self.assertIn("tolerance must be exactly 1e-9",
+                      protocol.validate_config(dict(self.CONFIG, tolerance=1e-6)))
+        self.assertTrue(protocol.validate_config({"experiment": "E1"}))
+
+    def test_macro_rule_is_deterministic(self):
+        runs = [{"solved": True, "ast": {"op": "a", "args": []}, "ast_nodes": 1, "dataset_seed": 9},
+                {"solved": True, "ast": {"op": "b", "args": []}, "ast_nodes": 1, "dataset_seed": 4},
+                {"solved": False, "ast": None, "ast_nodes": None, "dataset_seed": 1}]
+        first = protocol.select_macro(runs)
+        self.assertEqual(first["dataset_seed"], 4)
+        self.assertEqual(first["n_eligible"], 2)
+        self.assertEqual(protocol.select_macro(runs)["selected"], first["selected"])
+        self.assertIsNone(protocol.select_macro([{"solved": False}])["selected"])
+
+    def test_description_length(self):
+        expr = {"op": "sqrt", "args": [{"op": "+", "args": [
+            {"op": "sq", "args": ["x1"]}, {"op": "sq", "args": ["x2"]}]}]}
+        # 4 nodes with 1+2+1+1 argument slots at 8 bits, plus 2 variable leaves
+        self.assertEqual(protocol.description_length(expr), 8 * (2 + 3 + 2 + 2) + 2 * 8)
+        self.assertEqual(protocol.description_length(1.5), 64)
+        self.assertGreater(protocol.description_length(expr, residuals=200, range_width=10),
+                           protocol.description_length(expr))
+
+    def test_grid_families_are_deterministic_and_split_by_rule(self):
+        a = protocol.grid_families(seed=505, families=["rotate90", "flip_h"])
+        b = protocol.grid_families(seed=505, families=["rotate90", "flip_h"])
+        self.assertEqual(json.dumps(a, sort_keys=True), json.dumps(b, sort_keys=True))
+        for parts in a["families"].values():
+            self.assertEqual(len(parts["train"]), 20)
+            self.assertEqual(len(parts["validation"]), 10)
+            self.assertEqual(len(parts["test"]), 10)
+            ids = [t["task_id"] for t in parts["train"] + parts["validation"] + parts["test"]]
+            self.assertEqual(len(ids), len(set(ids)))
+        split = protocol.grid_splits_by_rule(a, ["flip_h"])
+        self.assertEqual(split["test_rules"], ["flip_h"])
+        self.assertEqual(split["train_rules"], ["rotate90"])
+
+    def test_grid_generator_refuses_an_exhausted_space(self):
+        with self.assertRaises(ValueError):
+            protocol.grid_families(seed=1, families=["rotate90"], tasks_per_split=(20, 10, 10), size=1)
+
+
+if __name__ == "__main__":
+    unittest.main()
