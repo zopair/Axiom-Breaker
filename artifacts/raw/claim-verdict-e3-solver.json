@@ -1,0 +1,50 @@
+{
+  "context": {
+    "config_path": "configs/descriptive-protocol-v1.json",
+    "config_sha256": "5e3fd502b7e7227ae5c73436a97c546060eab9c97ed6a1ba8847fae343ae5918",
+    "evidence": {
+      "/downloads/ab-solver/artifacts/raw/e3-solver-pilot-v1.json": "a7c30e92aa4bc414779baabaa1dfcb308dfe76aaecf8eb09afa88a6705b0c612",
+      "/downloads/ab-solver/configs/e3-solver-eval-v1.json": "f568b84e28a028791f5d107dcb34c120d0de6323763d23fb33c6006dd1890ed0"
+    },
+    "gate_version": "2.0.0"
+  },
+  "document_sha256": "1627854d3ef59b9a599f5c0ace4f1e4c5f5c88c6dceff183ec7115d3c8af5beb",
+  "gate_version": "2.0.0",
+  "ok": true,
+  "result": {
+    "blocked_claims": [],
+    "claims": [
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "instrument",
+        "reasons": []
+      },
+      {
+        "allowed": true,
+        "kind": "descriptive",
+        "reasons": []
+      }
+    ],
+    "ok": true,
+    "prose": {
+      "allowed": true,
+      "hits": [],
+      "n_hits": 0
+    }
+  }
+}
